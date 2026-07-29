@@ -7,7 +7,7 @@
 - `requestAnimationFrame` 驱动，玩法使用 `1/120s` 固定步长；视觉不回写碰撞。
 - Pointer Events + pointer capture 统一触屏与鼠标；键盘支持方向键/A/D、Space/Enter。
 - Web Audio 实时合成；无外部字体、纹理、shader、模型、音频或第三方运行时代码。
-- 当前仍是本地纵向切片，未接平台 UUID、身份、排行榜、正式海报和远程仓库。
+- 永久平台 UUID 为 `85713592-c655-492c-916d-de49f53eaa16`；原生 bridge 接入 AlterU API、实时排行榜和跨用户资料跳转。
 
 ## 2. 目录结构
 
@@ -17,6 +17,8 @@
 - `src/renderer.js`：Canvas SIGNAL CUT 版面、左侧信息轨、持久裂纹、实色断片、真实黑/红球迹和性能分档。
 - `src/audio.js`：用户手势后解锁的事件合成音。
 - `src/i18n.js`：zh/en 与 `game_locale` 调试覆盖。
+- `src/aigram-bridge.js`：原生 JS 版平台 bridge，处理 API envelope、UUID、平台状态和资料跳转。
+- `src/leaderboard.js`：成绩提交、前 50 名读取、跨用户头像/资料入口及平台外降级。
 - `src/style.css`：黑/米白/警戒红视觉系统、HUD、提示、切面结果页、窄屏和 reduced-motion。
 - `scripts/verify-engine.mjs`：裂纹播种、网络连锁、控角、PRISM、多球失球、阶段、计时与帧率一致性。
 - `scripts/qa-capture.mjs`：生成两个目标尺寸的 platform-layout 和 external-guest 证据。
@@ -58,7 +60,16 @@ reduced-motion 档 DPR≤1.15、粒子≤130、轨迹≤7。PRISM 使用不透�
 画布坐标按 `getBoundingClientRect()` 映射回 `360×520`；第二指针在主指针释放前忽略。
 键盘以 `280px/s` 移动挡板。AudioContext 仅在首次输入后创建，`?mute=1` 静默且失败
 非阻塞。`game_locale` 的 zh/en 覆盖优先于浏览器语言。本地最高分 key 为
-`fracture_field_best`。
+`fracture_field_best`。入口 meta 与 `games/games.json` 共同保存永久 UUID。
+
+### 排行榜与平台边界
+
+首次进入结果页时，`leaderboard.submit()` 通过
+`/note/aigram/ai/game/rank/score/save` 异步提交整数分数；失败不会阻塞本地结算。
+打开排行后从 `/note/aigram/ai/game/rank/score/list/by/session_id` 获取真实行并按 rank
+排序。跨用户行显示 `head_url + user_name`，头像失败回退首字母，点击通过
+`AW.PROFILE.OPEN` 打开资料；当前用户行仅显示 `YOU / 你`。没有有效平台 bridge 时不发
+API、不伪造用户，只显示 AlterU 入口。
 
 ## 4. 扩展点
 
@@ -68,6 +79,8 @@ reduced-motion 档 DPR≤1.15、粒子≤130、轨迹≤7。PRISM 使用不透�
 - 调切面构图、裂纹、实色碎片、轨迹、DPR 与预算：`src/renderer.js`。
 - 调布局、颜色、排版、结果和窄屏：`src/style.css`，并同步 `doc/visual.md`。
 - 调事件声音：`src/audio.js`；调双语：`src/i18n.js`。
-- 接平台：生成独立 UUID 后加入身份 bridge 与排行榜；提交必须异步，不阻塞结算与重开。
-- 发布：补 Aigram transit 正式海报、`public/poster.png`、games 汇总海报、仓库、workflow
-  与 `games/games.json` 条目。
+- 调平台 envelope 或资料跳转：`src/aigram-bridge.js`；调榜单行、空/错/访客状态：
+  `src/leaderboard.js` 与 `src/style.css`。
+- 调 UUID 时禁止直接更新现有值；仅新游戏通过项目 UUID 脚本生成。
+- 发布入口、海报和 Games 列表分别由 `.github/workflows/deploy.yml`、
+  `public/poster.png` 和 `/Users/yin/code/games/games/games.json` 维护。

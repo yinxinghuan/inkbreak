@@ -3,6 +3,7 @@ import { FIELD_H, FIELD_W, InkbreakEngine } from "./engine.js";
 import { InkbreakRenderer } from "./renderer.js";
 import { inkbreakAudio } from "./audio.js";
 import { t } from "./i18n.js";
+import { FractureLeaderboard } from "./leaderboard.js";
 
 const app = document.querySelector("#app");
 
@@ -43,18 +44,32 @@ app.innerHTML = `
           <span><b data-result="prisms">0</b><small>${t("prisms")}</small></span>
           <span><b data-result="tier">—</b><small>${t("finalTier")}</small></span>
         </div>
-        <button class="ib-replay" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7v5h5M6.4 16.5A7 7 0 1 0 5.2 9.1" /></svg>
-          <span>${t("replay")}</span>
-        </button>
+        <div class="ib-result-actions">
+          <button class="ib-replay" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7v5h5M6.4 16.5A7 7 0 1 0 5.2 9.1" /></svg>
+            <span>${t("replay")}</span>
+          </button>
+          <button class="ib-result-rank" type="button">${t("leaderboard")}</button>
+        </div>
       </section>
     </div>
 
     <footer class="ib-footer">
       <div><small>${t("score")}</small><b data-stat="score">0</b></div>
       <div class="ib-fractured"><b data-stat="broken">0</b><small>/ 48 ${t("broken")}</small></div>
+      <button class="ib-rank-trigger" type="button">${t("leaderboard")}</button>
       <img src="./alteru.svg" alt="" aria-hidden="true" draggable="false" />
     </footer>
+    <section class="ib-leaderboard" role="dialog" aria-modal="true" aria-labelledby="ib-leaderboard-title" hidden>
+      <div class="ib-leaderboard__panel">
+        <header>
+          <small>${t("leaderboardSub")}</small>
+          <h2 id="ib-leaderboard-title">${t("leaderboardTitle")}</h2>
+        </header>
+        <div class="ib-leaderboard__list"></div>
+        <button class="ib-leaderboard__close" type="button">${t("close")}</button>
+      </div>
+    </section>
   </section>
 `;
 
@@ -74,6 +89,16 @@ let previous = performance.now();
 let resultShown = false;
 let calloutTimer = 0;
 let onboardingStep = 0;
+
+const leaderboard = new FractureLeaderboard({
+  modal: app.querySelector(".ib-leaderboard"),
+  list: app.querySelector(".ib-leaderboard__list"),
+  close: app.querySelector(".ib-leaderboard__close"),
+  triggers: [
+    app.querySelector(".ib-rank-trigger"),
+    app.querySelector(".ib-result-rank"),
+  ],
+});
 
 const stat = (name) => app.querySelector(`[data-stat="${name}"]`);
 const resultValue = (name) => app.querySelector(`[data-result="${name}"]`);
@@ -200,6 +225,7 @@ function showResult(reason) {
   resultValue("tier").textContent = tierLabel(engine.tier.id);
   result.hidden = false;
   hint.classList.add("is-gone");
+  leaderboard.submit(engine.score);
 }
 
 function reset() {
@@ -257,7 +283,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-window.__INKBREAK__ = { engine, renderer, reset };
+window.__INKBREAK__ = { engine, renderer, leaderboard, reset };
 updateHud();
 renderer.draw();
 requestAnimationFrame(frame);

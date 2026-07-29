@@ -11,5 +11,7 @@ npm run dev -- --host 127.0.0.1
 npm run verify
 ```
 
-This project is currently a local vertical slice. It has not yet received a
-platform UUID, leaderboard, formal poster, repository, or games-list entry.
+The release build includes an AlterU live leaderboard, cross-user profile
+navigation, a permanent game UUID, and a relative-path Vite build suitable for
+GitHub Pages subpaths. Outside AlterU, the leaderboard shows an honest product
+entry instead of synthetic scores.

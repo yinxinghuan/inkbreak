@@ -1,0 +1,6 @@
+{
+  "endpoint": "https://chat.aiwaves.tech/aigram/api/gen-image",
+  "origin": "https://aigram.app",
+  "requested_at": "2026-07-30",
+  "prompt": "Create a square 1024x1024 raster screen-print game poster with only three ink colors: warm ivory, pure black, and vermilion red. No blue, no gradients, no glow, no smoke, no transparency, no photorealism. A single black ball punches through a grid of black rectangular slabs; the impact opens an angular red fracture network and launches fully opaque red and black polygon shards. Bold Swiss constructivist editorial layout, flat ink, hard edges, striking at 160x160. At the very top, typeset exactly FRACTURE FIELD in large condensed black capitals. Do not render any other words, letters, numbers, icons, controls, buttons, HUD, labels, interface, logos, or fine print anywhere. Keep the bottom 20 percent as clean warm ivory negative space."
+}

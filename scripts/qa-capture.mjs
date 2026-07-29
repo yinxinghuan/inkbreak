@@ -11,7 +11,12 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 
 async function prepare(page, { hideGuest = true } = {}) {
-  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  const url = new URL(baseUrl);
+  if (hideGuest) {
+    url.searchParams.set("api_origin", url.origin);
+    url.searchParams.set("telegram_id", "qa-platform-user");
+  }
+  await page.goto(url.href, { waitUntil: "networkidle" });
   if (hideGuest) {
     await page.addStyleTag({ content: "#alteru-guest-banner{display:none!important}" });
   }
@@ -139,6 +144,37 @@ await capture({ width: 320, height: 568 }, "v3-signal-platform-layout-prism-320x
     engine.makeBall(1, { x: 230, y: 255, vx: 230, vy: -210 }),
   ];
   renderer.draw();
+});
+
+await capture({ width: 390, height: 844 }, "v4-release-platform-layout-leaderboard-390x844.png", () => {
+  const { leaderboard } = window.__INKBREAK__;
+  window.Aigram.canRank = true;
+  window.Aigram.isInAigram = true;
+  leaderboard.api = window.Aigram;
+  leaderboard.meId = "42";
+  leaderboard.rows = [
+    { rank: 1, user_id: "7", user_name: "Mira", head_url: "", score: 18420 },
+    { rank: 2, user_id: "42", user_name: "Self", head_url: "", score: 14280 },
+    { rank: 3, user_id: "9", user_name: "A very long player name for truncation", head_url: "", score: 12960 },
+    { rank: 4, user_id: "13", user_name: "K", head_url: "", score: 11320 },
+  ];
+  leaderboard.modal.hidden = false;
+  leaderboard.renderRows();
+});
+
+await capture({ width: 320, height: 568 }, "v4-release-platform-layout-leaderboard-320x568.png", () => {
+  const { leaderboard } = window.__INKBREAK__;
+  window.Aigram.canRank = true;
+  window.Aigram.isInAigram = true;
+  leaderboard.api = window.Aigram;
+  leaderboard.meId = "42";
+  leaderboard.rows = [
+    { rank: 1, user_id: "7", user_name: "Mira", head_url: "", score: 18420 },
+    { rank: 2, user_id: "42", user_name: "Self", head_url: "", score: 14280 },
+    { rank: 3, user_id: "9", user_name: "A very long player name for truncation", head_url: "", score: 12960 },
+  ];
+  leaderboard.modal.hidden = false;
+  leaderboard.renderRows();
 });
 
 const guestPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
