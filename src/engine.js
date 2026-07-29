@@ -4,7 +4,6 @@ export const ROUND_SECONDS = 60;
 
 const FIXED_STEP = 1 / 120;
 const BALL_RADIUS = 6;
-const PADDLE_Y = 486;
 const PADDLE_WIDTH = 84;
 const START_SPEED = 296;
 const MAX_SPEED = 420;
@@ -18,7 +17,10 @@ const TIER_CONFIG = [
 ];
 
 export class InkbreakEngine {
-  constructor() {
+  constructor({ fieldHeight = FIELD_H } = {}) {
+    this.fieldHeight = clamp(Math.round(fieldHeight), FIELD_H, 700);
+    this.paddleY = this.fieldHeight - 34;
+    this.speedScale = this.fieldHeight / FIELD_H;
     this.reset();
   }
 
@@ -52,7 +54,7 @@ export class InkbreakEngine {
     return {
       id,
       x: FIELD_W / 2,
-      y: PADDLE_Y - 14,
+      y: this.paddleY - 14,
       vx: 0,
       vy: 0,
       brickCooldown: 0,
@@ -93,7 +95,7 @@ export class InkbreakEngine {
     if (this.phase === "ready" || this.phase === "serve") {
       const ball = this.balls[0];
       ball.x = this.paddleX;
-      ball.y = PADDLE_Y - 14;
+      ball.y = this.paddleY - 14;
     }
   }
 
@@ -106,8 +108,9 @@ export class InkbreakEngine {
     if (this.phase !== "ready" && this.phase !== "serve") return;
     const ball = this.balls[0];
     const direction = this.metrics.ballsLost % 2 === 0 ? 1 : -1;
-    ball.vx = 142 * direction;
-    ball.vy = -Math.sqrt(START_SPEED ** 2 - ball.vx ** 2);
+    const startSpeed = START_SPEED * this.speedScale;
+    ball.vx = 142 * this.speedScale * direction;
+    ball.vy = -Math.sqrt(startSpeed ** 2 - ball.vx ** 2);
     this.phase = "playing";
     this.events.push({ type: "launch", x: ball.x, y: ball.y });
   }
@@ -150,12 +153,17 @@ export class InkbreakEngine {
       this.resolveBrick(ball);
     }
 
-    const lost = this.balls.filter((ball) => ball.y > FIELD_H + BALL_RADIUS);
+    const lost = this.balls.filter((ball) => ball.y > this.fieldHeight + BALL_RADIUS);
     if (lost.length) {
       for (const ball of lost) {
-        this.events.push({ type: "ball-out", id: ball.id, x: ball.x, y: FIELD_H - 3 });
+        this.events.push({
+          type: "ball-out",
+          id: ball.id,
+          x: ball.x,
+          y: this.fieldHeight - 3,
+        });
       }
-      this.balls = this.balls.filter((ball) => ball.y <= FIELD_H + BALL_RADIUS);
+      this.balls = this.balls.filter((ball) => ball.y <= this.fieldHeight + BALL_RADIUS);
       if (this.balls.length === 0) this.loseLife();
     }
 
@@ -191,19 +199,22 @@ export class InkbreakEngine {
     if (
       ball.x + BALL_RADIUS < left
       || ball.x - BALL_RADIUS > right
-      || ball.y + BALL_RADIUS < PADDLE_Y - 6
-      || ball.y - BALL_RADIUS > PADDLE_Y + 6
+      || ball.y + BALL_RADIUS < this.paddleY - 6
+      || ball.y - BALL_RADIUS > this.paddleY + 6
     ) return;
 
-    ball.y = PADDLE_Y - 6 - BALL_RADIUS;
+    ball.y = this.paddleY - 6 - BALL_RADIUS;
     const offset = clamp((ball.x - this.paddleX) / (PADDLE_WIDTH / 2), -1, 1);
-    const speed = Math.min(MAX_SPEED, Math.hypot(ball.vx, ball.vy) * 1.022);
+    const speed = Math.min(
+      MAX_SPEED * this.speedScale,
+      Math.hypot(ball.vx, ball.vy) * 1.022,
+    );
     const angle = offset * (68 * Math.PI / 180);
     ball.vx = Math.sin(angle) * speed;
     ball.vy = -Math.cos(angle) * speed;
     ball.paddleCooldown = 0.05;
     this.metrics.paddleHits += 1;
-    this.events.push({ type: "paddle", x: ball.x, y: PADDLE_Y, offset });
+    this.events.push({ type: "paddle", x: ball.x, y: this.paddleY, offset });
 
     if (this.prismCharged && this.balls.length === 1) {
       this.releasePrism(ball, speed, angle);

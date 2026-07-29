@@ -98,6 +98,16 @@ assert.ok(Math.abs(sixty.ball.x - thirty.ball.x) < 0.05);
 assert.ok(Math.abs(sixty.ball.y - thirty.ball.y) < 0.05);
 assert.equal(sixty.metrics.brickHits, thirty.metrics.brickHits);
 
+const tall = new InkbreakEngine({ fieldHeight: 690 });
+assert.equal(tall.fieldHeight, 690);
+assert.equal(tall.paddleY, 656);
+tall.pointerDown(180);
+assert.equal(tall.ball.y, 642, "tall field serve ball must stay anchored to the paddle");
+assert.ok(
+  Math.abs(Math.hypot(tall.ball.vx, tall.ball.vy) - 296 * 690 / 520) < 0.01,
+  "tall field must preserve bounce cadence by scaling ball speed",
+);
+
 console.log("fracture field engine verification passed");
 console.log({
   cracked: crack.crackedCount,

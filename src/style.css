@@ -134,13 +134,10 @@ button {
 
 .ib-field {
   position: relative;
-  width: min(
-    calc(100vw - 24px),
-    calc((100dvh - 136px) * 360 / 520),
-    390px
-  );
+  flex: 1 1 0;
+  width: min(calc(100vw - 24px), 390px);
   min-width: 230px;
-  aspect-ratio: 360 / 520;
+  min-height: 0;
   overflow: hidden;
   border: 2px solid #11110f;
   background: #e9e1d2;
@@ -198,7 +195,7 @@ button {
 .ib-hint {
   position: absolute;
   right: 18px;
-  bottom: 28px;
+  bottom: 82px;
   z-index: 4;
   width: calc(100% - 78px);
   min-height: 70px;
@@ -777,7 +774,7 @@ button {
   }
 
   .ib-field {
-    width: min(calc(100vw - 22px), calc((100dvh - 105px) * 360 / 520));
+    width: min(calc(100vw - 22px), 390px);
     box-shadow: 5px 5px 0 #e23b2f;
   }
 
@@ -802,6 +799,7 @@ button {
   }
 
   .ib-hint {
+    bottom: 70px;
     min-height: 48px;
     padding: 8px 10px;
   }

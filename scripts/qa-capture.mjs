@@ -32,9 +32,9 @@ async function capture(viewport, name, setup, wait = 260) {
   await page.close();
 }
 
-await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-ready-390x844.png");
+await capture({ width: 390, height: 844 }, "v5-full-height-platform-layout-ready-390x844.png");
 
-await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-network-390x844.png", () => {
+await capture({ width: 390, height: 844 }, "v5-full-height-platform-layout-network-390x844.png", () => {
   const { engine, renderer } = window.__INKBREAK__;
   engine.reset();
   engine.phase = "playing";
@@ -54,7 +54,7 @@ await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-network-39
   renderer.draw();
 });
 
-await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-prism-390x844.png", () => {
+await capture({ width: 390, height: 844 }, "v5-full-height-platform-layout-prism-390x844.png", () => {
   const { engine, renderer } = window.__INKBREAK__;
   engine.reset();
   engine.phase = "playing";
@@ -90,7 +90,7 @@ await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-prism-390x
   renderer.draw();
 });
 
-await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-result-390x844.png", () => {
+await capture({ width: 390, height: 844 }, "v5-full-height-platform-layout-result-390x844.png", () => {
   const { engine } = window.__INKBREAK__;
   engine.score = 12480;
   engine.metrics.broken = 33;
@@ -99,7 +99,7 @@ await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-result-390
   engine.finish("time");
 });
 
-await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-particles-390x844.png", () => {
+await capture({ width: 390, height: 844 }, "v5-full-height-platform-layout-particles-390x844.png", () => {
   const { engine, renderer } = window.__INKBREAK__;
   engine.reset();
   engine.phase = "playing";
@@ -126,8 +126,8 @@ await capture({ width: 390, height: 844 }, "v3-signal-platform-layout-particles-
   renderer.draw();
 }, 70);
 
-await capture({ width: 320, height: 568 }, "v3-signal-platform-layout-ready-320x568.png");
-await capture({ width: 320, height: 568 }, "v3-signal-platform-layout-prism-320x568.png", () => {
+await capture({ width: 320, height: 568 }, "v5-full-height-platform-layout-ready-320x568.png");
+await capture({ width: 320, height: 568 }, "v5-full-height-platform-layout-prism-320x568.png", () => {
   const { engine, renderer } = window.__INKBREAK__;
   engine.reset();
   engine.phase = "playing";
@@ -146,7 +146,7 @@ await capture({ width: 320, height: 568 }, "v3-signal-platform-layout-prism-320x
   renderer.draw();
 });
 
-await capture({ width: 390, height: 844 }, "v4-release-platform-layout-leaderboard-390x844.png", () => {
+await capture({ width: 390, height: 844 }, "v5-full-height-platform-layout-leaderboard-390x844.png", () => {
   const { leaderboard } = window.__INKBREAK__;
   window.Aigram.canRank = true;
   window.Aigram.isInAigram = true;
@@ -162,7 +162,7 @@ await capture({ width: 390, height: 844 }, "v4-release-platform-layout-leaderboa
   leaderboard.renderRows();
 });
 
-await capture({ width: 320, height: 568 }, "v4-release-platform-layout-leaderboard-320x568.png", () => {
+await capture({ width: 320, height: 568 }, "v5-full-height-platform-layout-leaderboard-320x568.png", () => {
   const { leaderboard } = window.__INKBREAK__;
   window.Aigram.canRank = true;
   window.Aigram.isInAigram = true;
@@ -179,7 +179,7 @@ await capture({ width: 320, height: 568 }, "v4-release-platform-layout-leaderboa
 
 const guestPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
 await prepare(guestPage, { hideGuest: false });
-await guestPage.screenshot({ path: new URL("v3-signal-external-guest-ready-390x844.png", output).pathname });
+await guestPage.screenshot({ path: new URL("v5-full-height-external-guest-ready-390x844.png", output).pathname });
 await guestPage.close();
 
 await browser.close();

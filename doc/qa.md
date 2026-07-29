@@ -69,3 +69,36 @@
 - UUID：`verify-game-uuid.py --game inkbreak` 通过。
 - 海报：Aigram transit 生成；真实 PNG `1024×1024`，`160×160` 缩略图可辨识。
 - 待线上复验：GitHub Pages bundle、海报 URL 与 games 清单部署。
+
+## v1.1 full-height correction
+
+用户实测指出两个 P1：
+
+1. 首屏黑球与左侧黑色装饰轨共享形状权重，装饰可能被误判为玩法对象；
+2. 固定 `360×520` 场地在 `390×844` 高屏下只按宽度缩放，底部留下约
+   `180–200px` 无功能黑区。
+
+修复后：
+
+- 左轨改为米灰底、黑色索引文字和 `5px` 红色内缘；黑色只保留给球、挡板与未裂砖。
+- Canvas 宽保持 `360`，逻辑高度由真实可用区域映射到 `520–700`；砖阵保持不变，
+  挡板、发球点与失球线锚定底部，新增高度成为真实球路。
+- 首屏操作提示上移到挡板上方，黑球、红色预测线和挡板同时可见。
+- `390×844` 与 `320×568` 均由场地填满顶栏和底栏之间的空间，无页面底部空洞，
+  球保持圆形、画布不做非等比拉伸。
+
+复验证据：
+
+- `v5-full-height-platform-layout-ready-390x844.png`
+- `v5-full-height-platform-layout-network-390x844.png`
+- `v5-full-height-platform-layout-prism-390x844.png`
+- `v5-full-height-platform-layout-result-390x844.png`
+- `v5-full-height-platform-layout-ready-320x568.png`
+- `v5-full-height-platform-layout-prism-320x568.png`
+- `v5-full-height-platform-layout-leaderboard-390x844.png`
+- `v5-full-height-platform-layout-leaderboard-320x568.png`
+- `v5-full-height-external-guest-ready-390x844.png`
+
+结果：P0 `0`、P1 `0`；Hierarchy `5`、Coherence `5`、Readability `5`、
+Responsive UX `5`。球速随逻辑高度同比缩放，保持原来的往返节奏和 60 秒局长；
+仍需线上真人确认高屏速度体感。

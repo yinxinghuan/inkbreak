@@ -1,4 +1,4 @@
-import { FIELD_H, FIELD_W, ROUND_SECONDS } from "./engine.js";
+import { FIELD_W, ROUND_SECONDS } from "./engine.js";
 
 const BLACK = "#11110f";
 const DEEP = "#080807";
@@ -35,7 +35,7 @@ export class InkbreakRenderer {
 
   resize() {
     this.canvas.width = Math.round(FIELD_W * this.dpr);
-    this.canvas.height = Math.round(FIELD_H * this.dpr);
+    this.canvas.height = Math.round(this.engine.fieldHeight * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
@@ -77,7 +77,12 @@ export class InkbreakRenderer {
         this.spawnShards({ ...event, nx: 0, ny: 1 }, this.reduced ? 5 : 10, "out");
       }
       if (event.type === "lost") {
-        this.spawnRays({ x: this.engine.paddleX, y: FIELD_H - 5, nx: 0, ny: 1 }, 10);
+        this.spawnRays({
+          x: this.engine.paddleX,
+          y: this.engine.fieldHeight - 5,
+          nx: 0,
+          ny: 1,
+        }, 10);
       }
     }
   }
@@ -175,9 +180,10 @@ export class InkbreakRenderer {
 
   draw() {
     const ctx = this.ctx;
+    const height = this.engine.fieldHeight;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, FIELD_W, FIELD_H);
+    ctx.fillRect(0, 0, FIELD_W, height);
     this.drawComposition(ctx);
     this.drawGrid(ctx);
     this.drawConnections(ctx);
@@ -192,8 +198,11 @@ export class InkbreakRenderer {
   }
 
   drawComposition(ctx) {
-    ctx.fillStyle = BLACK;
-    ctx.fillRect(0, 0, 48, FIELD_H);
+    const height = this.engine.fieldHeight;
+    ctx.fillStyle = PAPER_DARK;
+    ctx.fillRect(0, 0, 48, height);
+    ctx.fillStyle = RED;
+    ctx.fillRect(43, 0, 5, height);
     ctx.fillStyle = RED;
     ctx.beginPath();
     ctx.moveTo(48, 0);
@@ -203,9 +212,9 @@ export class InkbreakRenderer {
     ctx.fill();
 
     ctx.save();
-    ctx.translate(27, 300);
+    ctx.translate(24, height * 0.58);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = PAPER;
+    ctx.fillStyle = BLACK;
     ctx.font = "900 14px Arial Narrow, Arial";
     ctx.textAlign = "center";
     ctx.fillText(`BREAK / ${String(this.engine.metrics.broken).padStart(2, "0")}`, 0, 0);
@@ -218,20 +227,21 @@ export class InkbreakRenderer {
     if (this.stagePulse > 0 && Math.floor(this.stagePulse * 30) % 2 === 0) {
       ctx.fillStyle = RED;
       ctx.fillRect(48, 0, FIELD_W - 48, 8);
-      ctx.fillRect(FIELD_W - 7, 0, 7, FIELD_H);
+      ctx.fillRect(FIELD_W - 7, 0, 7, height);
     }
   }
 
   drawGrid(ctx) {
+    const gridBottom = this.engine.fieldHeight - 52;
     ctx.strokeStyle = LOCATOR;
     ctx.lineWidth = 0.6;
     for (let x = 58; x <= FIELD_W; x += 39) {
       ctx.beginPath();
       ctx.moveTo(x, 54);
-      ctx.lineTo(x, 468);
+      ctx.lineTo(x, gridBottom);
       ctx.stroke();
     }
-    for (let y = 54; y <= 468; y += 30) {
+    for (let y = 54; y <= gridBottom; y += 30) {
       ctx.beginPath();
       ctx.moveTo(48, y);
       ctx.lineTo(FIELD_W, y);
@@ -328,17 +338,18 @@ export class InkbreakRenderer {
   }
 
   drawPaddle(ctx) {
+    const paddleTop = this.engine.paddleY - 6;
     ctx.save();
     ctx.translate(this.engine.paddleX, 0);
     ctx.fillStyle = BLACK;
-    ctx.fillRect(-42, 480, 84, 12);
+    ctx.fillRect(-42, paddleTop, 84, 12);
     const charged = this.engine.prismCharged;
     ctx.fillStyle = RED;
-    ctx.fillRect(charged ? -6 : -3, 476, charged ? 12 : 6, 20);
+    ctx.fillRect(charged ? -6 : -3, paddleTop - 4, charged ? 12 : 6, 20);
     if (charged && this.prismChargePulse > 0 && Math.floor(this.prismChargePulse * 20) % 2 === 0) {
       ctx.strokeStyle = RED;
       ctx.lineWidth = 2;
-      ctx.strokeRect(-48, 474, 96, 24);
+      ctx.strokeRect(-48, paddleTop - 6, 96, 24);
     }
     ctx.restore();
   }
