@@ -1,0 +1,7 @@
+INKBREAK does not distribute third-party code, textures, audio, fonts, models,
+or shader assets in this vertical slice.
+
+The game uses the longstanding Breakout ruleset as a genre reference. All
+implementation, procedural paper texture, capillary-state rendering, particles,
+audio synthesis, interface, and copy in this repository were created for this
+project.
