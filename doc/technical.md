@@ -1,73 +1,73 @@
-# INKBREAK / 墨裂技术文档
+# FRACTURE FIELD / 裂场技术文档
 
 ## 1. 技术栈
 
 - 原生 JavaScript ES modules、CSS 与 Vite 6，构建 `base:'./'`。
-- 单个 Canvas 2D 绘制权威砖墙、球、挡板、程序纸纤维、毛细波、真实轨迹尾迹和对象池粒子。
-- `requestAnimationFrame` 驱动，玩法使用 `1/120s` 固定步长；DOM 只更新 HUD、教学与结果。
-- Pointer Events + pointer capture 统一触屏与鼠标；键盘提供方向键/A/D 与 Space/Enter。
-- Web Audio 实时合成音效；无音频、字体、图片纹理、shader、模型或第三方运行时代码。
-- 本纵向切片尚未接平台身份、UUID、排行榜、通知、正式海报或远程仓库。
+- Canvas 2D 绘制权威砖墙、裂纹网络、球、挡板、真实轨迹与事件粒子；DOM 只承载精简 HUD、提示和结果。
+- `requestAnimationFrame` 驱动，玩法使用 `1/120s` 固定步长；视觉不回写碰撞。
+- Pointer Events + pointer capture 统一触屏与鼠标；键盘支持方向键/A/D、Space/Enter。
+- Web Audio 实时合成；无外部字体、纹理、shader、模型、音频或第三方运行时代码。
+- 当前仍是本地纵向切片，未接平台 UUID、身份、排行榜、正式海报和远程仓库。
 
 ## 2. 目录结构
 
-- `index.html`：移动 viewport、iOS 长按防护、远程 guest shell 与应用入口。
-- `src/main.js`：DOM 壳层、Pointer/Keyboard 生命周期、HUD、结果、事件反馈和 RAF。
-- `src/engine.js`：权威固定步长物理、控角、砖态、FLOW、BLEED、计时、生命和计分。
-- `src/renderer.js`：Canvas 纸张/墨迹绘制、碰撞事件波、对象池粒子、真实球迹与性能分档。
-- `src/audio.js`：用户手势后解锁的 Web Audio 事件音。
+- `index.html`：移动 viewport、iOS 长按防护、guest shell 与应用入口。
+- `src/main.js`：DOM 壳、Pointer/Keyboard 生命周期、HUD、阶段/PRISM 反馈、结果和 RAF。
+- `src/engine.js`：固定步长物理、多球、三态砖、连通网络遍历、三阶段成长、PRISM、计时和计分。
+- `src/renderer.js`：Canvas SIGNAL CUT 版面、左侧信息轨、持久裂纹、实色断片、真实黑/红球迹和性能分档。
+- `src/audio.js`：用户手势后解锁的事件合成音。
 - `src/i18n.js`：zh/en 与 `game_locale` 调试覆盖。
-- `src/style.css`：纸面视觉系统、HUD、教学、结果、两档移动布局和 reduced-motion。
-- `scripts/verify-engine.mjs`：湿度传播、二击破砖、控角、FLOW/BLEED、失球、计时与帧率一致性。
-- `_qa/ui/`：首轮问题与 390×844 / 320×568 platform-layout、结果、BLEED、external-guest 证据。
-- `public/alteru.svg`：项目规定的单色 AlterU mark，SHA-1
-  `f4f1d04b29bd2a14493adf66ff3304eab30ba11c`。
+- `src/style.css`：黑/米白/警戒红视觉系统、HUD、提示、切面结果页、窄屏和 reduced-motion。
+- `scripts/verify-engine.mjs`：裂纹播种、网络连锁、控角、PRISM、多球失球、阶段、计时与帧率一致性。
+- `scripts/qa-capture.mjs`：生成两个目标尺寸的 platform-layout 和 external-guest 证据。
+- `_qa/ui/v2-*`：新版 ready、network、PRISM、result、narrow 和外部访问截图。
 
 ## 3. 核心模块
 
 ### 状态与主循环
 
-`InkbreakEngine` 管理 `ready / playing / serve / won / failed / time`。第一次发球才开始
-60 秒计时；serve 继续计时，页面隐藏时主入口不推进引擎。浏览器 delta 最大取 `50ms`，
-再累积为 `1/120s` 固定步长，使 30/60fps 的球位置与碰撞数量一致。
+`InkbreakEngine` 管理 `ready / playing / serve / won / failed / time`。发球后 60 秒计时，
+serve 期间继续；页面隐藏时入口不推进。浏览器 delta 封顶 `50ms`，再累积为 `1/120s`
+固定步长，使 30/60fps 的位置与碰撞数量一致。
 
-### 权威碰撞
+### 权威碰撞与多球
 
-球、挡板和砖块只在 `engine.js` 用圆/AABB 与固定尺寸计算。挡板接触点映射到最大
-`±68°`，反弹提速 2.5% 并封顶 410px/s。砖碰撞先做位置分离，再设置 `35ms`
-brick cooldown，防止直径与砖缝相近时同一接触在相邻砖间重复计数。Canvas 波、墨边、
-纸纤维、尾迹和粒子从不回写物理。
+每个球独立保存位置、速度、brick/paddle cooldown。挡板接触点映射到 `±68°`，每次回球
+提速 `2.2%` 并封顶 `420px/s`。圆/AABB 碰撞、位置分离与 `35ms` 接触锁全部位于
+`engine.js`；裂纹绘制、轨迹、碎片和震动不参与判定。PRISM 中单球落出只删除该球，
+全部球落出才扣生命。
 
-### 吸墨、FLOW 与 BLEED
+### 裂纹网络与成长
 
-干砖直接命中后自身与正交邻格变湿；湿砖再命中才破。连续 2 秒内破砖把 FLOW 升至
-×4，3 次只打湿未破砖、超时或失球会重置。每次破砖增加 34 压力；满 100 后激活
-BLEED，并在接下来 3 次挡板回球期间允许球直接穿碎干砖而不反转方向。失球终止 BLEED
-并扣 35 压力。所有状态确定性更新，不使用视觉像素、随机概率或粒子位置判定。
+`intact` 命中把目标和阶段规定的 `1–3` 个正交邻砖变为 `cracked`。命中 cracked 后，
+从直接节点执行确定性 BFS，按阶段上限击碎 `4 / 6 / 8` 个连通节点。击碎数达到
+`12 / 28` 时进入 RESONANCE / CRITICAL，并提高播种与传播能力。4 连锁（CRITICAL
+为 3）把 PRISM 设为 charged；下一次挡板命中根据接触角生成 `±18°` 的第二球并计时
+8 秒。所有成长均来自砖状态，不读取 Canvas 像素。
 
 ### 渲染与性能
 
-Renderer 用固定 hash 生成纸纤维与砖内吸墨形状；湿墨形状裁切在砖内，只有碰撞粒子
-能越过砖边。普通球尾 6–10 个真实历史点，BLEED 20–26 点。标准档 DPR≤1.5、
-粒子≤260；≤340px、短屏或 reduced-motion 档 DPR≤1.15、粒子≤150。粒子数组复用
-事件预算，不创建逐帧 DOM 节点。
+Renderer 把逻辑场地绘制为 SIGNAL CUT 版面：`48px` 左侧黑色信息轨、米白工作面、
+纯黑 intact 砖、警戒红 cracked 砖和米白折线。事件粒子只有完全不透明的楔片、短条
+与硬边射线；生命周期通过缩短/缩小/删除结束，`drawParticles()` 与 `drawRays()` 不设置
+`globalAlpha`。标准档 DPR≤1.5、粒子/射线总数≤260、每球轨迹≤14；≤340px、短屏或
+reduced-motion 档 DPR≤1.15、粒子≤130、轨迹≤7。PRISM 使用不透明黑/红分段双轨。
 
 ### 输入、音频与多语言
 
 画布坐标按 `getBoundingClientRect()` 映射回 `360×520`；第二指针在主指针释放前忽略。
-键盘以 260px/s 移动挡板。AudioContext 仅在首次输入后创建，`?mute=1` 静默；失败为
-非阻塞。`game_locale` 的 `zh/en` 覆盖优先于浏览器语言。最高分暂存在独立 key
-`inkbreak_best`；平台排行榜接入前不做远程写入。
+键盘以 `280px/s` 移动挡板。AudioContext 仅在首次输入后创建，`?mute=1` 静默且失败
+非阻塞。`game_locale` 的 zh/en 覆盖优先于浏览器语言。本地最高分 key 为
+`fracture_field_best`。
 
 ## 4. 扩展点
 
-- 调局长、球速、挡板宽度、角度、砖墙和接触锁：`src/engine.js` 顶部常量及对应方法。
-- 调吸墨邻接、FLOW 窗口、BLEED 压力/层数和计分：`wetCluster()`、`breakBrick()`、
-  `resolvePaddle()`。
-- 调纸纹、湿墨、粒子、尾迹、DPR 与对象池：`src/renderer.js`。
-- 调布局、颜色、排版、结果与窄屏规则：`src/style.css`，并同步 `doc/visual.md`。
-- 调音色与音量：`src/audio.js`；调双语文案：`src/i18n.js`。
-- 接平台：新增独立 UUID 后加入身份 bridge 与排行榜模块，在即时结果显示后异步提交，
-  不阻塞重开；跨用户行必须显示头像+名字并支持资料跳转。
-- 发布：补 Aigram transit 正式海报、`public/poster.png`、games 汇总海报、独立仓库、
-  workflow 与 `games/games.json` 条目。
+- 调局长、球速、挡板、角度和砖墙：`src/engine.js` 顶部常量与 `createBricks()`。
+- 调阶段阈值、裂邻数量、传播上限、PRISM 阈值/时长：`TIER_CONFIG`、`breakNetwork()`、
+  `releasePrism()`。
+- 调切面构图、裂纹、实色碎片、轨迹、DPR 与预算：`src/renderer.js`。
+- 调布局、颜色、排版、结果和窄屏：`src/style.css`，并同步 `doc/visual.md`。
+- 调事件声音：`src/audio.js`；调双语：`src/i18n.js`。
+- 接平台：生成独立 UUID 后加入身份 bridge 与排行榜；提交必须异步，不阻塞结算与重开。
+- 发布：补 Aigram transit 正式海报、`public/poster.png`、games 汇总海报、仓库、workflow
+  与 `games/games.json` 条目。

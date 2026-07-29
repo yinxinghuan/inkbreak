@@ -1,9 +1,9 @@
-# INKBREAK / 墨裂
+# FRACTURE FIELD / 裂场
 
-A touch-first Breakout vertical slice built around deterministic capillary
-wetness. A dry paper brick must be inked before it breaks; every impact wets
-orthogonal neighbors, so paddle angle becomes route planning. Consecutive
-breaks charge a short BLEED state that can pierce dry bricks.
+A touch-first Breakout vertical slice built around visible fracture networks.
+The first hit creates connected stress lines; returning to any connected node
+collapses the network. Large chains charge an eight-second PRISM split-ball
+window, while ETCH, RESONANCE, and CRITICAL progressively expand propagation.
 
 ```bash
 npm install

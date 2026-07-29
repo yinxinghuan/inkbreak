@@ -9,74 +9,78 @@ function advanceFor(engine, seconds, fps = 60) {
 function hitBrick(engine, brick, state = brick.state) {
   brick.state = state;
   engine.phase = "playing";
-  engine.ball.x = brick.x + brick.width / 2;
-  engine.ball.y = brick.y - 7;
-  engine.ball.vx = 0;
-  engine.ball.vy = 280;
-  advanceFor(engine, 0.06, 120);
+  const ball = engine.balls[0];
+  ball.brickCooldown = 0;
+  ball.x = brick.x + brick.width / 2;
+  ball.y = brick.y - 7;
+  ball.vx = 0;
+  ball.vy = 290;
+  advanceFor(engine, 0.025, 120);
 }
 
-const wet = new InkbreakEngine();
-const first = wet.bricks[0];
-hitBrick(wet, first, "dry");
-assert.equal(first.state, "wet");
-assert.ok(wet.wetCount >= 3, "a corner dry hit must wet the target and valid neighbors");
-assert.equal(wet.score, 30);
+const crack = new InkbreakEngine();
+const first = crack.bricks[9];
+hitBrick(crack, first, "intact");
+assert.equal(first.state, "cracked");
+assert.equal(crack.crackedCount, 2, "ETCH hit must crack target plus one neighbor");
+assert.equal(crack.score, 25);
 
-hitBrick(wet, first, "wet");
-assert.equal(first.state, "broken");
-assert.equal(wet.metrics.broken, 1);
-assert.equal(wet.score, 170);
+const chain = new InkbreakEngine();
+for (const id of [0, 1, 2, 3]) chain.bricks[id].state = "cracked";
+chain.metrics.cracked = 4;
+hitBrick(chain, chain.bricks[0], "cracked");
+assert.equal(chain.metrics.broken, 4);
+assert.equal(chain.metrics.maxChain, 4);
+assert.equal(chain.prismCharged, true, "four-chain must charge PRISM");
+assert.equal(chain.score, 960, "four-chain uses x2 multiplier");
 
 const angle = new InkbreakEngine();
 angle.phase = "playing";
 angle.paddleX = 180;
-angle.ball.x = 211;
-angle.ball.y = 470;
-angle.ball.vx = 0;
-angle.ball.vy = 270;
+angle.balls[0].x = 211;
+angle.balls[0].y = 470;
+angle.balls[0].vx = 0;
+angle.balls[0].vy = 280;
 advanceFor(angle, 0.08, 120);
-assert.ok(angle.ball.vy < 0);
-assert.ok(angle.ball.vx > 0, "right-side paddle contact must return right");
+assert.ok(angle.balls[0].vy < 0);
+assert.ok(angle.balls[0].vx > 0, "right-side paddle contact must return right");
 
-const combo = new InkbreakEngine();
-combo.phase = "playing";
-for (const brick of combo.bricks.slice(0, 3)) {
-  hitBrick(combo, brick, "wet");
-  combo.ball.x = 180;
-  combo.ball.y = 300;
-}
-assert.equal(combo.flow, 3);
-assert.equal(combo.pressure, 0, "three breaks must consume full pressure");
-assert.equal(combo.metrics.bleeds, 1);
-assert.equal(combo.bleedReturns, 3);
-assert.equal(combo.isBleedActive, true);
+const prism = new InkbreakEngine();
+prism.phase = "playing";
+prism.prismCharged = true;
+prism.paddleX = 180;
+prism.balls[0].x = 180;
+prism.balls[0].y = 470;
+prism.balls[0].vx = 0;
+prism.balls[0].vy = 280;
+advanceFor(prism, 0.08, 120);
+assert.equal(prism.balls.length, 2);
+assert.equal(prism.metrics.prisms, 1);
+assert.ok(prism.prismTimer > 7.8);
+assert.notEqual(prism.balls[0].vx, prism.balls[1].vx, "PRISM balls must split by angle");
 
-const dryPierce = combo.bricks[4];
-dryPierce.state = "dry";
-combo.brickCooldown = 0;
-const beforeVy = 290;
-combo.ball.x = dryPierce.x + dryPierce.width / 2;
-combo.ball.y = dryPierce.y - 7;
-combo.ball.vx = 0;
-combo.ball.vy = beforeVy;
-advanceFor(combo, 0.06, 120);
-assert.equal(dryPierce.state, "broken", "BLEED must break a dry brick immediately");
-assert.ok(combo.ball.vy > 0, "BLEED dry break must preserve travel direction");
-assert.equal(combo.metrics.bleedBreaks, 1);
+prism.balls[1].y = 530;
+prism.balls[1].vy = 200;
+advanceFor(prism, 0.05, 120);
+assert.equal(prism.balls.length, 1);
+assert.equal(prism.lives, 3, "losing one PRISM ball must not cost a life");
+
+const tiers = new InkbreakEngine();
+tiers.metrics.broken = 12;
+assert.equal(tiers.tier.id, "resonance");
+assert.equal(tiers.tier.seed, 2);
+tiers.metrics.broken = 28;
+assert.equal(tiers.tier.id, "critical");
+assert.equal(tiers.tier.cap, 8);
+assert.equal(tiers.tier.prism, 3);
 
 const lost = new InkbreakEngine();
 lost.pointerDown(180);
-lost.pressure = 70;
-lost.bleedReturns = 3;
-lost.bleedFlight = true;
-lost.ball.y = 530;
-lost.ball.vy = 200;
+lost.balls[0].y = 530;
+lost.balls[0].vy = 200;
 advanceFor(lost, 0.05, 120);
 assert.equal(lost.lives, 2);
 assert.equal(lost.phase, "serve");
-assert.equal(lost.pressure, 35);
-assert.equal(lost.isBleedActive, false);
 
 const timer = new InkbreakEngine();
 timer.pointerDown(180);
@@ -94,12 +98,11 @@ assert.ok(Math.abs(sixty.ball.x - thirty.ball.x) < 0.05);
 assert.ok(Math.abs(sixty.ball.y - thirty.ball.y) < 0.05);
 assert.equal(sixty.metrics.brickHits, thirty.metrics.brickHits);
 
-console.log("inkbreak engine verification passed");
+console.log("fracture field engine verification passed");
 console.log({
-  wetCount: wet.wetCount,
-  broken: wet.metrics.broken,
+  cracked: crack.crackedCount,
+  chain: chain.metrics.maxChain,
+  prismBalls: prism.balls.length,
+  tiers: ["etch", "resonance", "critical"],
   paddleVelocity: [angle.ball.vx, angle.ball.vy],
-  flow: combo.flow,
-  bleeds: combo.metrics.bleeds,
-  bleedBreaks: combo.metrics.bleedBreaks,
 });

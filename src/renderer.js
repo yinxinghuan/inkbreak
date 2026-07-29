@@ -1,12 +1,12 @@
-import { FIELD_H, FIELD_W } from "./engine.js";
+import { FIELD_H, FIELD_W, ROUND_SECONDS } from "./engine.js";
 
-const PAPER = "#f1eee5";
-const CHARCOAL = "#151918";
-const MUTED = "#a7a297";
-const INK = "#163c52";
-const INK_EDGE = "#2d6570";
-const GOLD = "#b8892e";
-const DANGER = "#a44639";
+const BLACK = "#11110f";
+const DEEP = "#080807";
+const PAPER = "#e9e1d2";
+const PAPER_DARK = "#b9b1a3";
+const LOCATOR = "#d8d0c2";
+const RED = "#e23b2f";
+const WHITE = "#fff8ea";
 
 const hash = (value) => {
   const x = Math.sin(value * 91.173) * 43758.5453;
@@ -20,19 +20,16 @@ export class InkbreakRenderer {
     this.engine = engine;
     this.reduced = reduced;
     this.compact = matchMedia("(max-width: 340px), (max-height: 620px)").matches;
-    this.maxParticles = this.compact || reduced ? 150 : 260;
-    this.maxTrail = this.compact || reduced ? 10 : 26;
+    this.maxParticles = this.compact || reduced ? 130 : 260;
+    this.maxTrail = this.compact || reduced ? 7 : 14;
     this.dpr = Math.min(devicePixelRatio || 1, this.compact || reduced ? 1.15 : 1.5);
     this.particles = [];
-    this.pulses = [];
-    this.trail = [];
-    this.lastBall = null;
-    this.paperDots = Array.from({ length: 280 }, (_, index) => ({
-      x: hash(index * 3 + 1) * FIELD_W,
-      y: hash(index * 3 + 2) * FIELD_H,
-      a: 0.025 + hash(index * 3 + 3) * 0.045,
-      l: 1 + hash(index * 7) * 4,
-    }));
+    this.rays = [];
+    this.trails = new Map();
+    this.lastBalls = new Map();
+    this.pendingBursts = [];
+    this.stagePulse = 0;
+    this.prismChargePulse = 0;
     this.resize();
   }
 
@@ -44,82 +41,136 @@ export class InkbreakRenderer {
 
   reset() {
     this.particles.length = 0;
-    this.pulses.length = 0;
-    this.trail.length = 0;
-    this.lastBall = null;
+    this.rays.length = 0;
+    this.trails.clear();
+    this.lastBalls.clear();
+    this.pendingBursts.length = 0;
+    this.stagePulse = 0;
+    this.prismChargePulse = 0;
   }
 
   process(events) {
     for (const event of events) {
-      if (event.type === "wet") {
-        this.pulses.push({ x: event.x, y: event.y, life: 0.36, max: 0.36, color: INK_EDGE });
-        this.spawn(event, this.reduced ? 6 : 12, "fiber");
+      if (event.type === "crack") {
+        this.spawnRays(event, this.reduced ? 6 : 12);
+        this.spawnShards(event, this.reduced ? 4 : 8, "crack");
       }
-      if (event.type === "break") {
-        this.pulses.push({ x: event.x, y: event.y, life: 0.28, max: 0.28, color: INK });
-        this.spawn(event, this.reduced ? 14 : 28, "break");
-      }
-      if (event.type === "bleed-break") {
-        this.pulses.push({ x: event.x, y: event.y, life: 0.42, max: 0.42, color: GOLD });
-        this.spawn(event, this.reduced ? 22 : 44, "bleed");
+      if (event.type === "chain") {
+        for (const node of event.nodes) {
+          this.pendingBursts.push({
+            delay: this.reduced ? 0 : node.delay * (24 / 28),
+            event: { ...event, x: node.x, y: node.y },
+            count: event.count >= 4 ? 8 : 5,
+          });
+        }
       }
       if (event.type === "paddle") {
-        this.spawn({ ...event, nx: event.offset, ny: -1 }, this.reduced ? 3 : 7, "paper");
+        this.spawnShards({ ...event, nx: event.offset, ny: -1 }, this.reduced ? 2 : 4, "contact");
+      }
+      if (event.type === "tier") this.stagePulse = 0.36;
+      if (event.type === "prism-charge") this.prismChargePulse = 0.7;
+      if (event.type === "prism") {
+        this.spawnRays({ ...event, nx: 0, ny: -1 }, this.reduced ? 9 : 18);
+        this.spawnShards({ ...event, nx: 0, ny: -1 }, this.reduced ? 7 : 14, "prism");
+      }
+      if (event.type === "ball-out") {
+        this.spawnShards({ ...event, nx: 0, ny: 1 }, this.reduced ? 5 : 10, "out");
       }
       if (event.type === "lost") {
-        this.spawn({ x: this.engine.ball.x, y: FIELD_H - 4, nx: 0, ny: 1 }, this.reduced ? 12 : 24, "danger");
+        this.spawnRays({ x: this.engine.paddleX, y: FIELD_H - 5, nx: 0, ny: 1 }, 10);
       }
     }
   }
 
-  spawn(event, count, kind) {
-    const available = Math.max(0, this.maxParticles - this.particles.length);
+  spawnRays(event, count) {
+    const available = Math.max(0, this.maxParticles - this.rays.length - this.particles.length);
     const total = Math.min(count, available);
+    const incoming = Math.atan2(event.ny || -1, event.nx || 0);
     for (let index = 0; index < total; index += 1) {
-      const spread = (hash(index * 31 + event.x * 0.17 + event.y) - 0.5) * 2.2;
-      const base = Math.atan2(event.ny || -1, event.nx || 0) + Math.PI;
-      const angle = base + spread;
-      const speed = (kind === "bleed" ? 105 : kind === "break" ? 76 : 48)
-        * (0.45 + hash(index * 13 + event.y) * 0.8);
+      const angle = incoming + Math.PI + (hash(index * 17 + event.x + event.y) - 0.5) * 2.35;
+      this.rays.push({
+        x: event.x,
+        y: event.y,
+        angle,
+        length: 9 + hash(index * 31 + event.x) * 20,
+        width: 1 + hash(index * 7 + event.y) * 2.2,
+        life: 0.12 + hash(index * 3) * 0.07,
+        max: 0.19,
+        color: index % 3 === 0 ? BLACK : RED,
+      });
+    }
+  }
+
+  spawnShards(event, count, kind = "chain") {
+    const available = Math.max(0, this.maxParticles - this.rays.length - this.particles.length);
+    const total = Math.min(count, available);
+    const base = Math.atan2(event.ny || -1, event.nx || 0) + Math.PI;
+    for (let index = 0; index < total; index += 1) {
+      const angle = base + (hash(index * 29 + event.x * 0.4 + event.y) - 0.5) * 1.85;
+      const speed = (kind === "chain" || kind === "prism" ? 112 : 72)
+        * (0.55 + hash(index * 11 + event.y) * 0.75);
       this.particles.push({
         x: event.x,
         y: event.y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        life: kind === "fiber" ? 0.48 : 0.62,
-        max: kind === "fiber" ? 0.48 : 0.62,
-        size: kind === "fiber" ? 0.7 : 1 + hash(index + event.x) * 1.7,
+        life: kind === "chain" || kind === "prism" ? 0.42 : 0.28,
+        max: kind === "chain" || kind === "prism" ? 0.42 : 0.28,
+        length: 5 + hash(index * 7 + event.x) * 11,
+        width: 1.2 + hash(index * 13 + event.y) * 2.4,
+        rotation: angle,
+        spin: (hash(index * 5 + event.x) - 0.5) * 9,
         kind,
-        spin: (hash(index * 5 + event.x) - 0.5) * 7,
-        rotation: hash(index * 17) * Math.PI,
+        color: index % 4 === 0 ? PAPER : index % 2 === 0 ? BLACK : RED,
       });
     }
   }
 
   update(delta) {
-    const ball = this.engine.ball;
-    if (this.engine.phase === "playing") {
-      const moved = !this.lastBall || Math.hypot(ball.x - this.lastBall.x, ball.y - this.lastBall.y) > 2.6;
-      if (moved) {
-        this.trail.push({ x: ball.x, y: ball.y, life: this.engine.isBleedActive ? 0.48 : 0.18 });
-        const limit = this.engine.isBleedActive ? this.maxTrail : Math.min(10, this.maxTrail);
-        if (this.trail.length > limit) this.trail.splice(0, this.trail.length - limit);
-        this.lastBall = { x: ball.x, y: ball.y };
+    const liveIds = new Set();
+    for (const ball of this.engine.balls) {
+      liveIds.add(ball.id);
+      const previous = this.lastBalls.get(ball.id);
+      if (!previous || Math.hypot(ball.x - previous.x, ball.y - previous.y) > 3) {
+        const trail = this.trails.get(ball.id) || [];
+        trail.push({ x: ball.x, y: ball.y, life: this.engine.isPrismActive ? 0.28 : 0.1 });
+        const limit = this.engine.isPrismActive ? this.maxTrail : Math.min(5, this.maxTrail);
+        if (trail.length > limit) trail.splice(0, trail.length - limit);
+        this.trails.set(ball.id, trail);
+        this.lastBalls.set(ball.id, { x: ball.x, y: ball.y });
       }
     }
-    for (const item of this.trail) item.life -= delta;
-    this.trail = this.trail.filter((item) => item.life > 0);
-    for (const pulse of this.pulses) pulse.life -= delta;
-    this.pulses = this.pulses.filter((pulse) => pulse.life > 0);
+
+    for (const [id, trail] of this.trails) {
+      for (const point of trail) point.life -= delta;
+      const alive = trail.filter((point) => point.life > 0);
+      if (alive.length || liveIds.has(id)) this.trails.set(id, alive);
+      else this.trails.delete(id);
+    }
+
+    for (const pending of this.pendingBursts) {
+      pending.delay -= delta;
+      if (pending.delay <= 0 && !pending.done) {
+        pending.done = true;
+        this.spawnShards(pending.event, this.reduced ? 3 : pending.count, "chain");
+        this.spawnRays(pending.event, this.reduced ? 4 : 8);
+      }
+    }
+    this.pendingBursts = this.pendingBursts.filter((pending) => !pending.done);
+
+    for (const ray of this.rays) ray.life -= delta;
+    this.rays = this.rays.filter((ray) => ray.life > 0);
     for (const particle of this.particles) {
       particle.life -= delta;
       particle.x += particle.vx * delta;
       particle.y += particle.vy * delta;
-      particle.vx *= Math.exp(-2.4 * delta);
-      particle.vy = particle.vy * Math.exp(-2.1 * delta) + 14 * delta;
+      particle.vx *= Math.exp(-3.6 * delta);
+      particle.vy = particle.vy * Math.exp(-3.2 * delta) + 20 * delta;
       particle.rotation += particle.spin * delta;
     }
     this.particles = this.particles.filter((particle) => particle.life > 0);
+    this.stagePulse = Math.max(0, this.stagePulse - delta);
+    this.prismChargePulse = Math.max(0, this.prismChargePulse - delta);
   }
 
   draw() {
@@ -127,177 +178,199 @@ export class InkbreakRenderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, FIELD_W, FIELD_H);
-    this.drawPaper(ctx);
-    this.drawRails(ctx);
+    this.drawComposition(ctx);
+    this.drawGrid(ctx);
+    this.drawConnections(ctx);
     this.drawBricks(ctx);
-    this.drawPulses(ctx);
-    this.drawTrail(ctx);
+    this.drawTime(ctx);
+    this.drawTrails(ctx);
+    this.drawRays(ctx);
     this.drawPaddle(ctx);
-    this.drawBall(ctx);
+    this.drawBalls(ctx);
     this.drawParticles(ctx);
     this.drawServeGuide(ctx);
   }
 
-  drawPaper(ctx) {
-    ctx.strokeStyle = "rgba(21,25,24,.055)";
-    ctx.lineWidth = 0.6;
-    for (const dot of this.paperDots) {
-      ctx.globalAlpha = dot.a;
-      ctx.beginPath();
-      ctx.moveTo(dot.x, dot.y);
-      ctx.lineTo(dot.x + dot.l, dot.y + hash(dot.x + dot.y) * 1.4 - 0.7);
-      ctx.stroke();
+  drawComposition(ctx) {
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(0, 0, 48, FIELD_H);
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.moveTo(48, 0);
+    ctx.lineTo(105, 0);
+    ctx.lineTo(48, 112);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(27, 300);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = PAPER;
+    ctx.font = "900 14px Arial Narrow, Arial";
+    ctx.textAlign = "center";
+    ctx.fillText(`BREAK / ${String(this.engine.metrics.broken).padStart(2, "0")}`, 0, 0);
+    ctx.restore();
+
+    ctx.fillStyle = BLACK;
+    ctx.font = "900 10px Arial Narrow, Arial";
+    ctx.fillText("SIGNAL // 02", 116, 28);
+
+    if (this.stagePulse > 0 && Math.floor(this.stagePulse * 30) % 2 === 0) {
+      ctx.fillStyle = RED;
+      ctx.fillRect(48, 0, FIELD_W - 48, 8);
+      ctx.fillRect(FIELD_W - 7, 0, 7, FIELD_H);
     }
-    ctx.globalAlpha = 1;
   }
 
-  drawRails(ctx) {
-    ctx.strokeStyle = "rgba(21,25,24,.12)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([1, 7]);
-    ctx.beginPath();
-    ctx.moveTo(8, 54);
-    ctx.lineTo(8, 464);
-    ctx.moveTo(FIELD_W - 8, 54);
-    ctx.lineTo(FIELD_W - 8, 464);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  drawGrid(ctx) {
+    ctx.strokeStyle = LOCATOR;
+    ctx.lineWidth = 0.6;
+    for (let x = 58; x <= FIELD_W; x += 39) {
+      ctx.beginPath();
+      ctx.moveTo(x, 54);
+      ctx.lineTo(x, 468);
+      ctx.stroke();
+    }
+    for (let y = 54; y <= 468; y += 30) {
+      ctx.beginPath();
+      ctx.moveTo(48, y);
+      ctx.lineTo(FIELD_W, y);
+      ctx.stroke();
+    }
+  }
+
+  drawTime(ctx) {
+    const progress = this.engine.timeLeft / ROUND_SECONDS;
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(58, 40, FIELD_W - 72, 3);
+    ctx.fillStyle = this.engine.timeLeft <= 10 ? RED : PAPER_DARK;
+    ctx.fillRect(58, 40, (FIELD_W - 72) * progress, 3);
+  }
+
+  drawConnections(ctx) {
+    const cracked = this.engine.bricks.filter((brick) => brick.state === "cracked");
+    const ids = new Set(cracked.map((brick) => brick.id));
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2;
+    for (const brick of cracked) {
+      for (const neighbor of this.engine.neighbors(brick)) {
+        if (!ids.has(neighbor.id) || neighbor.id < brick.id) continue;
+        const ax = brick.x + brick.width / 2;
+        const ay = brick.y + brick.height / 2;
+        const bx = neighbor.x + neighbor.width / 2;
+        const by = neighbor.y + neighbor.height / 2;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo((ax + bx) / 2 + (hash(brick.id * 7) - 0.5) * 4, (ay + by) / 2);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
+    }
   }
 
   drawBricks(ctx) {
     for (const brick of this.engine.bricks) {
-      if (brick.state === "broken") continue;
-      ctx.save();
-      ctx.translate(brick.x, brick.y);
-      if (brick.state === "dry") {
-        ctx.fillStyle = "#e7e1d5";
-        ctx.fillRect(0, 0, brick.width, brick.height);
-        ctx.strokeStyle = MUTED;
+      if (brick.state === "broken") {
+        ctx.strokeStyle = LOCATOR;
         ctx.lineWidth = 1;
-        ctx.strokeRect(0.5, 0.5, brick.width - 1, brick.height - 1);
-        ctx.strokeStyle = "rgba(21,25,24,.14)";
-        ctx.beginPath();
-        ctx.moveTo(6, brick.height / 2);
-        ctx.lineTo(brick.width - 6, brick.height / 2);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = INK;
-        ctx.fillRect(0, 0, brick.width, brick.height);
-        ctx.beginPath();
-        ctx.rect(0, 0, brick.width, brick.height);
-        ctx.clip();
-        ctx.fillStyle = INK_EDGE;
-        for (let index = 0; index < 5; index += 1) {
-          const x = hash(brick.id * 19 + index) * brick.width;
-          const y = hash(brick.id * 23 + index) * brick.height;
-          ctx.beginPath();
-          ctx.arc(x, y, 2.5 + hash(brick.id + index) * 4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.strokeStyle = "rgba(241,238,229,.42)";
-        ctx.lineWidth = 0.8;
-        for (let index = 0; index < 3; index += 1) {
-          const y = 4 + index * 5 + hash(brick.id * 7 + index) * 2;
-          ctx.beginPath();
-          ctx.moveTo(5, y);
-          ctx.lineTo(brick.width - 5, y + hash(brick.id + index) * 2 - 1);
-          ctx.stroke();
-        }
+        ctx.strokeRect(brick.x + 0.5, brick.y + 0.5, brick.width - 1, brick.height - 1);
+        continue;
       }
-      ctx.restore();
+      ctx.fillStyle = brick.state === "cracked" ? RED : BLACK;
+      ctx.fillRect(brick.x, brick.y, brick.width, brick.height);
+      if (brick.state === "cracked") this.drawCrack(ctx, brick);
     }
   }
 
-  drawPulses(ctx) {
-    for (const pulse of this.pulses) {
-      const progress = 1 - pulse.life / pulse.max;
+  drawCrack(ctx, brick) {
+    const y = brick.y + brick.height / 2;
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(brick.x + 3, y + 4);
+    ctx.lineTo(brick.x + 10, y - 4);
+    ctx.lineTo(brick.x + 17, y + 3);
+    ctx.lineTo(brick.x + 25, y - 5);
+    ctx.lineTo(brick.x + brick.width - 3, y + 2);
+    ctx.stroke();
+  }
+
+  drawTrails(ctx) {
+    const ids = this.engine.balls.map((ball) => ball.id);
+    const minId = ids.length ? Math.min(...ids) : -1;
+    ctx.lineCap = "square";
+    for (const [id, trail] of this.trails) {
+      if (trail.length < 2) continue;
+      const color = this.engine.isPrismActive && id !== minId ? RED : BLACK;
+      for (let index = 1; index < trail.length; index += 1) {
+        const a = trail[index - 1];
+        const b = trail[index];
+        ctx.strokeStyle = color;
+        ctx.lineWidth = this.engine.isPrismActive ? 1 + index / trail.length * 2.4 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+  }
+
+  drawRays(ctx) {
+    for (const ray of this.rays) {
+      const progress = Math.max(0, ray.life / ray.max);
       ctx.save();
-      ctx.globalAlpha = (1 - progress) * 0.7;
-      ctx.strokeStyle = pulse.color;
-      ctx.lineWidth = 1.4 - progress * 0.7;
-      ctx.beginPath();
-      ctx.ellipse(pulse.x, pulse.y, 7 + progress * 42, 4 + progress * 17, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.translate(ray.x, ray.y);
+      ctx.rotate(ray.angle);
+      ctx.fillStyle = ray.color;
+      ctx.fillRect(3, -ray.width / 2, ray.length * progress, ray.width);
       ctx.restore();
     }
-  }
-
-  drawTrail(ctx) {
-    if (this.trail.length < 2) return;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (let index = 1; index < this.trail.length; index += 1) {
-      const previous = this.trail[index - 1];
-      const current = this.trail[index];
-      const alpha = index / this.trail.length;
-      ctx.globalAlpha = alpha * (this.engine.isBleedActive ? 0.72 : 0.18);
-      ctx.strokeStyle = this.engine.isBleedActive ? INK_EDGE : CHARCOAL;
-      ctx.lineWidth = this.engine.isBleedActive ? 1 + alpha * 3.4 : 0.8 + alpha;
-      ctx.beginPath();
-      ctx.moveTo(previous.x, previous.y);
-      ctx.lineTo(current.x, current.y);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   drawPaddle(ctx) {
     ctx.save();
     ctx.translate(this.engine.paddleX, 0);
-    ctx.fillStyle = CHARCOAL;
+    ctx.fillStyle = BLACK;
     ctx.fillRect(-42, 480, 84, 12);
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(-1, 482, 2, 8);
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(-30, 477);
-    ctx.lineTo(30, 477);
-    ctx.stroke();
+    const charged = this.engine.prismCharged;
+    ctx.fillStyle = RED;
+    ctx.fillRect(charged ? -6 : -3, 476, charged ? 12 : 6, 20);
+    if (charged && this.prismChargePulse > 0 && Math.floor(this.prismChargePulse * 20) % 2 === 0) {
+      ctx.strokeStyle = RED;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-48, 474, 96, 24);
+    }
     ctx.restore();
   }
 
-  drawBall(ctx) {
-    const ball = this.engine.ball;
-    if (this.engine.isBleedActive) {
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 2;
+  drawBalls(ctx) {
+    const ids = this.engine.balls.map((ball) => ball.id);
+    const minId = ids.length ? Math.min(...ids) : -1;
+    for (const ball of this.engine.balls) {
+      ctx.fillStyle = this.engine.isPrismActive && ball.id !== minId ? RED : BLACK;
       ctx.beginPath();
-      ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(ball.x, ball.y, 6, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = CHARCOAL;
-    ctx.beginPath();
-    ctx.arc(ball.x, ball.y, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = PAPER;
-    ctx.globalAlpha = 0.7;
-    ctx.beginPath();
-    ctx.arc(ball.x - 2, ball.y - 2, 1.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
   }
 
   drawParticles(ctx) {
     for (const particle of this.particles) {
-      const alpha = Math.max(0, particle.life / particle.max);
+      const progress = Math.max(0, particle.life / particle.max);
+      const scale = progress < 0.24 ? progress / 0.24 : 1;
       ctx.save();
-      ctx.globalAlpha = alpha;
       ctx.translate(particle.x, particle.y);
       ctx.rotate(particle.rotation);
-      ctx.fillStyle = particle.kind === "danger"
-        ? DANGER
-        : particle.kind === "bleed"
-          ? (hash(particle.x + particle.y) > 0.7 ? GOLD : INK_EDGE)
-          : particle.kind === "paper"
-            ? MUTED
-            : INK;
-      if (particle.kind === "fiber" || particle.kind === "paper") {
-        ctx.fillRect(-particle.size * 2, -0.4, particle.size * 4, 0.8);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = particle.color;
+      if (particle.kind === "contact") {
+        ctx.fillRect(-particle.length / 2, -particle.width / 2, particle.length, particle.width);
       } else {
         ctx.beginPath();
-        ctx.ellipse(0, 0, particle.size * 1.5, particle.size * 0.7, 0, 0, Math.PI * 2);
+        ctx.moveTo(-particle.length * 0.55, -particle.width);
+        ctx.lineTo(particle.length * 0.55, 0);
+        ctx.lineTo(-particle.length * 0.3, particle.width);
+        ctx.closePath();
         ctx.fill();
       }
       ctx.restore();
@@ -306,20 +379,19 @@ export class InkbreakRenderer {
 
   drawServeGuide(ctx) {
     if (this.engine.phase !== "ready" && this.engine.phase !== "serve") return;
+    const ball = this.engine.ball;
     const direction = this.engine.metrics.ballsLost % 2 === 0 ? 1 : -1;
-    ctx.save();
-    ctx.strokeStyle = "rgba(21,25,24,.32)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([2, 6]);
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 5]);
     ctx.beginPath();
-    ctx.moveTo(this.engine.ball.x, this.engine.ball.y - 5);
-    ctx.lineTo(this.engine.ball.x + direction * 38, this.engine.ball.y - 70);
+    ctx.moveTo(ball.x, ball.y - 7);
+    ctx.lineTo(ball.x + direction * 36, ball.y - 72);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.restore();
   }
 
   get particleCount() {
-    return this.particles.length;
+    return this.particles.length + this.rays.length;
   }
 }

@@ -1,73 +1,69 @@
-# INKBREAK 纵向切片视觉 QA
+# SIGNAL CUT 纵向切片视觉 QA
 
 ## Context
 
-- 构建：本地 Vite 纵向切片。
-- 目标：验证吸墨规则、BLEED 高反馈、结果和窄屏构图；不构成排行榜或发布验收。
-- 文档：`doc/requirements.md`、`doc/visual.md`、`doc/interface.md`、`doc/feedback.md`。
+- 构建：FRACTURE FIELD 本地 Vite 纵向切片。
+- 目标：将用户选中的 `A · SIGNAL CUT` 应用到真实游戏，并增加完全不透明的粒子。
 - 视口：390×844、320×568；platform-layout 为主，另保留 external-guest。
 
 ## Executive assessment
 
-- 决定：纵向切片通过，可交给用户真人试玩。
-- 最强质量：深靛吸墨、纸砖纹理、球迹和 BLEED 穿碎都直接解释权威规则，不是装饰层。
-- 最大风险：当前 BLEED 由三次破砖触发，真人可能觉得过频或过慢，需要试玩调整压力值。
-- P0：0；P1：0；P2：1，已修复。
+- 决定：新版纵向切片通过，可交给用户触屏复验。
+- 最强质量：左侧黑轨、红色切面、黑/红砖和实色断片构成不读标题也能识别的画面。
+- 最大风险：连锁时新增粒子密度较高，真人需要确认是否影响双球追踪。
+- P0：0；P1：0；P2：0。
 
 ## Scorecard
 
 | Category | Score | Evidence | 后续 |
 |---|---:|---|---|
-| Hierarchy | 4 | 球/湿区/挡板优先，HUD 安静 | 真人确认球速 |
-| Coherence | 4 | 纸、印刷线、深靛墨、炭黑控件统一 | 保持正式榜单同一语言 |
-| Readability | 4 | 三态同时用明度、纹理与缺失表达 | 英文长文案复验 |
-| Game feel | 4 | 同帧挡板、毛细波、破裂、BLEED 层级明确 | 真机音频/震动 |
-| Asset quality | 4 | 程序纸纹与墨边无外部拼贴 | 正式海报待制作 |
-| Responsive UX | 4 | 两档无溢出，320 保留教学与完整场地 | 后续榜单滚动 |
-| Polish | 4 | 结果、focus、reduced-motion、external guest 已定义 | 排行榜后再终验 |
+| Hierarchy | 4 | 黑球与红色 cracked 节点优先，信息轨稳定但不遮挡 | 真人确认连锁峰值 |
+| Coherence | 5 | 黑/米白/红、切角、旋转排版贯穿场地、HUD、结果 | 排行榜延续同一语言 |
+| Readability | 4 | intact/cracked/broken 分别为黑块、红块+白折线、空位 | 真机强光复验 |
+| Game feel | 4 | 单裂短条、连锁楔片、阶段硬切、黑红双轨形成清楚阶梯 | 真机音画同步 |
+| Asset quality | 5 | 纯程序实色构成，无透明圆点、烟雾、柔光或外部拼贴 | 正式海报待制作 |
+| Responsive UX | 4 | 390 与 320 完整，结果按钮 ≥44px | 榜单后终验 |
+| Polish | 4 | 结果页、提示、HUD 与游戏场使用同一编辑语言 | 发布前长时性能 |
 
-平均 `4.0`，无低于 3 的类别。
+平均 `4.3`，无低于 3 的类别。
 
-## Finding
+## Particle opacity gate
 
-- Severity：P2。
-- 位置：首轮 390×844 吸墨状态。
-- 观察：湿砖的有机填充圆未裁切，连续命中后在砖外形成青色泡泡串。
-- 影响：材质从“纸内吸墨”漂移成廉价水滴装饰，接近此前被用户否定的效果。
-- 修复：湿墨形状先建立砖内 clip，并把边缘青从 `#0D7180` 降为 `#2D6570`；碰撞粒子
-  仍可在真实事件中越界。
-- 复验：`recheck-platform-layout-wet-390x844.png` 中湿区保持在纸砖内，毛细波与粒子只
-  由撞击点产生。
+- `src/renderer.js` 的粒子与射线没有 `globalAlpha`、rgba 颜色、shadowBlur 或透明度淡出。
+- 粒子颜色仅为 `#11110F / #E23B2F / #E9E1D2`。
+- 生命周期末段通过 `ctx.scale()` 缩小，随后从数组删除；全程实色。
+- 普通 crack `8–12` 个；连锁每节点 `5–8` 个；标准总上限 `260`、窄屏/reduced `130`。
+- 粒子方向基于事件 `nx/ny`，视觉不回写权威碰撞。
 
 ## Foundation audit
 
-- 功能 Emoji：无。
-- 图标：结果重开使用自绘单色 SVG；AlterU 使用规定 mark。
-- 触控目标：重开 `184×48px`；Canvas 覆盖完整场地。
-- 状态表达：dry/wet/broken 不依赖颜色；倒计时同时用数字、边框和音频。
-- Focus/Input：Canvas 与重开有 focus-visible；无 hover-only；Pointer 统一输入。
-- 响应式：390 与 320 无横向溢出；短屏隐藏 eyebrow/mark，不隐藏核心教学。
+- 功能 Emoji：无；重开使用自绘直线 SVG。
+- 触控：Canvas 覆盖完整场地；重开 `194×48px`，短屏 `≥44px`。
+- 状态：裂纹有红块+米白折线；破碎为空位；阶段和 PRISM 有文字，不只靠颜色。
+- Focus/Input：Canvas 与按钮有 focus-visible；Pointer 统一输入；无 hover-only。
+- 320×568 无横向溢出、遮挡或不可达控件。
+- external guest 只作可用性检查，没有反向改变 platform-layout。
 
 ## Iteration evidence
 
-- 首轮：
-  - `first-platform-layout-wet-390x844.png`
-- 修复后：
-  - `recheck-platform-layout-ready-390x844.png`
-  - `recheck-platform-layout-wet-390x844.png`
-  - `recheck-platform-layout-bleed-390x844.png`
-  - `recheck-platform-layout-result-390x844.png`
-  - `recheck-platform-layout-ready-320x568.png`
-  - `recheck-platform-layout-play-320x568.png`
-  - `recheck-external-guest-ready-390x844.png`
+- 方向比较：`directions.html` 中 A/B/C 同局面对比。
+- SIGNAL CUT 实装：
+  - `v3-signal-platform-layout-ready-390x844.png`
+  - `v3-signal-platform-layout-network-390x844.png`
+  - `v3-signal-platform-layout-particles-390x844.png`
+  - `v3-signal-platform-layout-prism-390x844.png`
+  - `v3-signal-platform-layout-result-390x844.png`
+  - `v3-signal-platform-layout-ready-320x568.png`
+  - `v3-signal-platform-layout-prism-320x568.png`
+  - `v3-signal-external-guest-ready-390x844.png`
 
 ## Final recommendation
 
-先由用户在触屏上连续试玩，重点判断：
+用户应重点确认：
 
-1. 挡板跟手是否足够直接；
-2. “先湿后碎”是否在三次撞击内自然理解；
-3. BLEED 触发频率与三次回球长度是否形成追分高潮；
-4. 60 秒是否过长。
+1. 红色裂纹网络是否自然引导下一次瞄准；
+2. 实色断片是否足够有冲击，但不遮挡球；
+3. PRISM 黑红双轨在真实速度下是否清楚；
+4. 是否需要把普通 crack 粒子从 8 个进一步提升到 10–12 个。
 
-确认玩法后再接独立 UUID、平台身份、排行榜、正式海报和发布；不应在真人手感确认前上线。
+确认后再接 UUID、平台身份、排行榜、正式海报和发布。

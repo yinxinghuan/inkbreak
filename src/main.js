@@ -9,38 +9,39 @@ const app = document.querySelector("#app");
 app.innerHTML = `
   <section class="ib-shell">
     <header class="ib-header">
-      <div>
-        <small>${t("eyebrow")}</small>
-        <h1>INKBREAK</h1>
+      <div class="ib-identity">
+        <span class="ib-index">FF—01</span>
+        <div>
+          <h1>${t("title")}</h1>
+          <small data-stage>${t("etch")}</small>
+        </div>
       </div>
-      <img class="ib-mark" src="./alteru.svg" alt="" aria-hidden="true" draggable="false" />
+      <div class="ib-clock">
+        <b data-stat="time">60</b>
+        <span class="ib-lives" aria-label="3 balls">
+          <i></i><i></i><i></i>
+        </span>
+      </div>
     </header>
-    <div class="ib-hud" aria-label="Game status">
-      <span><b data-stat="time">60</b><small>${t("time")}</small></span>
-      <span><b data-stat="lives">3</b><small>${t("lives")}</small></span>
-      <span><b data-stat="broken">0/48</b><small>${t("broken")}</small></span>
-      <span><b data-stat="score">0</b><small>${t("score")}</small></span>
-    </div>
+
     <div class="ib-field">
       <canvas class="ib-canvas" width="${FIELD_W}" height="${FIELD_H}" tabindex="0" aria-label="${t("drag")}"></canvas>
-      <div class="ib-growth" aria-live="polite">
-        <span>${t("flow")} <b data-flow>×1</b></span>
-        <span class="ib-pressure"><i data-pressure></i></span>
-        <span class="ib-bleed" data-bleed hidden>${t("bleed")} <b>3</b></span>
-      </div>
+      <div class="ib-prism" data-prism hidden>${t("prismReady")}</div>
       <div class="ib-hint">
         <strong>${t("drag")}</strong>
         <span>${t("dragSub")}</span>
       </div>
       <div class="ib-callout" aria-live="polite"></div>
       <section class="ib-result" hidden>
+        <span class="ib-result-line"></span>
         <small data-result-label></small>
         <h2 data-result-score>0</h2>
         <p>${t("best")} <b data-result-best>0</b></p>
         <div class="ib-result-grid">
-          <span><b data-result="broken">0/48</b><small>${t("resultBroken")}</small></span>
-          <span><b data-result="flow">×1</b><small>${t("maxFlow")}</small></span>
-          <span><b data-result="bleeds">0</b><small>${t("bleeds")}</small></span>
+          <span><b data-result="broken">0/48</b><small>${t("broken")}</small></span>
+          <span><b data-result="chain">0</b><small>${t("maxChain")}</small></span>
+          <span><b data-result="prisms">0</b><small>${t("prisms")}</small></span>
+          <span><b data-result="tier">—</b><small>${t("finalTier")}</small></span>
         </div>
         <button class="ib-replay" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7v5h5M6.4 16.5A7 7 0 1 0 5.2 9.1" /></svg>
@@ -48,6 +49,12 @@ app.innerHTML = `
         </button>
       </section>
     </div>
+
+    <footer class="ib-footer">
+      <div><small>${t("score")}</small><b data-stat="score">0</b></div>
+      <div class="ib-fractured"><b data-stat="broken">0</b><small>/ 48 ${t("broken")}</small></div>
+      <img src="./alteru.svg" alt="" aria-hidden="true" draggable="false" />
+    </footer>
   </section>
 `;
 
@@ -57,6 +64,7 @@ const hint = app.querySelector(".ib-hint");
 const callout = app.querySelector(".ib-callout");
 const result = app.querySelector(".ib-result");
 const replay = app.querySelector(".ib-replay");
+const prism = app.querySelector("[data-prism]");
 const engine = new InkbreakEngine();
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const renderer = new InkbreakRenderer(canvas, engine, { reduced });
@@ -65,9 +73,11 @@ const keys = new Set();
 let previous = performance.now();
 let resultShown = false;
 let calloutTimer = 0;
+let onboardingStep = 0;
 
 const stat = (name) => app.querySelector(`[data-stat="${name}"]`);
 const resultValue = (name) => app.querySelector(`[data-result="${name}"]`);
+const tierLabel = (id) => t(id);
 
 function logicalX(event) {
   const rect = canvas.getBoundingClientRect();
@@ -99,7 +109,7 @@ function showCallout(label, kind = "") {
   callout.textContent = label;
   callout.className = `ib-callout is-visible ${kind}`.trim();
   clearTimeout(calloutTimer);
-  calloutTimer = setTimeout(() => callout.classList.remove("is-visible"), 680);
+  calloutTimer = setTimeout(() => callout.classList.remove("is-visible"), 720);
 }
 
 function vibrate(pattern) {
@@ -111,20 +121,33 @@ function handleEvents(events) {
   for (const event of events) {
     if (event.type === "launch") inkbreakAudio.launch();
     if (event.type === "paddle") inkbreakAudio.paddle();
-    if (event.type === "wet") {
-      inkbreakAudio.wet();
-      showCallout(t("wet"));
+    if (event.type === "crack") {
+      inkbreakAudio.crack();
+      if (onboardingStep === 0) {
+        showCallout(t("trace"));
+        onboardingStep = 1;
+      }
     }
-    if (event.type === "break" || event.type === "bleed-break") {
-      inkbreakAudio.hit(event.flow);
-      showCallout(event.type === "bleed-break" ? t("bleed") : t("break"), event.type);
-      if (event.type === "bleed-break") vibrate(16);
+    if (event.type === "chain") {
+      inkbreakAudio.chain(event.count);
+      showCallout(`${t("chain")} ×${event.count}`, event.count >= 4 ? "major" : "");
+      if (event.count >= 4) vibrate(14);
+      onboardingStep = 2;
     }
-    if (event.type === "flow") inkbreakAudio.flow(event.level);
-    if (event.type === "bleed") {
-      inkbreakAudio.bleed();
-      showCallout(t("bleed"), "bleed");
-      vibrate([14, 35, 22]);
+    if (event.type === "tier") {
+      inkbreakAudio.tier();
+      showCallout(tierLabel(event.tier), "major");
+      vibrate([10, 30, 14]);
+    }
+    if (event.type === "prism-charge") {
+      inkbreakAudio.prismCharge();
+      showCallout(t("prismReady"), "major");
+      vibrate(18);
+    }
+    if (event.type === "prism") {
+      inkbreakAudio.prism();
+      showCallout(t("prism"), "major");
+      vibrate([14, 28, 18]);
     }
     if (event.type === "lost") {
       inkbreakAudio.lost();
@@ -142,16 +165,20 @@ function handleEvents(events) {
 }
 
 function updateHud() {
-  stat("time").textContent = String(Math.ceil(engine.timeLeft));
-  stat("lives").textContent = String(engine.lives);
-  stat("broken").textContent = `${engine.metrics.broken}/48`;
-  stat("score").textContent = String(engine.score);
-  app.querySelector("[data-flow]").textContent = `×${engine.flow}`;
-  app.querySelector("[data-pressure]").style.width = `${engine.pressure}%`;
-  const bleed = app.querySelector("[data-bleed]");
-  bleed.hidden = !engine.isBleedActive;
-  bleed.querySelector("b").textContent = String(engine.bleedDisplay);
-  field.classList.toggle("is-bleed", engine.isBleedActive);
+  stat("time").textContent = String(Math.ceil(engine.timeLeft)).padStart(2, "0");
+  stat("score").textContent = String(engine.score).padStart(5, "0");
+  stat("broken").textContent = String(engine.metrics.broken).padStart(2, "0");
+  app.querySelector("[data-stage]").textContent = tierLabel(engine.tier.id);
+  app.querySelectorAll(".ib-lives i").forEach((dot, index) => {
+    dot.classList.toggle("is-empty", index >= engine.lives);
+  });
+  const prismActive = engine.isPrismActive;
+  prism.hidden = !engine.prismCharged && !prismActive;
+  prism.textContent = prismActive
+    ? `${t("prism")} ${engine.prismTimer.toFixed(1)}`
+    : t("prismReady");
+  field.classList.toggle("is-prism", prismActive);
+  field.classList.toggle("is-charged", engine.prismCharged);
   field.classList.toggle("is-last-ten", engine.timeLeft <= 10 && engine.phase === "playing");
   if (engine.phase === "playing") hint.classList.add("is-gone");
 }
@@ -159,7 +186,7 @@ function updateHud() {
 function showResult(reason) {
   if (resultShown) return;
   resultShown = true;
-  const bestKey = "inkbreak_best";
+  const bestKey = "fracture_field_best";
   const oldBest = Number.parseInt(localStorage.getItem(bestKey) || "0", 10);
   const best = Math.max(oldBest, engine.score);
   localStorage.setItem(bestKey, String(best));
@@ -168,8 +195,9 @@ function showResult(reason) {
   app.querySelector("[data-result-score]").textContent = String(engine.score);
   app.querySelector("[data-result-best]").textContent = String(best);
   resultValue("broken").textContent = `${engine.metrics.broken}/48`;
-  resultValue("flow").textContent = `×${engine.maxFlow}`;
-  resultValue("bleeds").textContent = String(engine.metrics.bleeds);
+  resultValue("chain").textContent = `×${engine.metrics.maxChain}`;
+  resultValue("prisms").textContent = String(engine.metrics.prisms);
+  resultValue("tier").textContent = tierLabel(engine.tier.id);
   result.hidden = false;
   hint.classList.add("is-gone");
 }
@@ -178,6 +206,7 @@ function reset() {
   engine.reset();
   renderer.reset();
   resultShown = false;
+  onboardingStep = 0;
   result.hidden = true;
   hint.querySelector("strong").textContent = t("drag");
   hint.querySelector("span").textContent = t("dragSub");
@@ -217,7 +246,7 @@ function frame(now) {
   if (!document.hidden) {
     const direction = (keys.has("ArrowRight") || keys.has("KeyD") ? 1 : 0)
       - (keys.has("ArrowLeft") || keys.has("KeyA") ? 1 : 0);
-    if (direction) engine.setPaddle(engine.paddleX + direction * 260 * delta);
+    if (direction) engine.setPaddle(engine.paddleX + direction * 280 * delta);
     engine.advance(delta);
     const events = engine.consumeEvents();
     handleEvents(events);

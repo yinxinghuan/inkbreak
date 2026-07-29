@@ -6,9 +6,16 @@ const FIXED_STEP = 1 / 120;
 const BALL_RADIUS = 6;
 const PADDLE_Y = 486;
 const PADDLE_WIDTH = 84;
-const FLOW_WINDOW = 2;
+const START_SPEED = 296;
+const MAX_SPEED = 420;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+const TIER_CONFIG = [
+  { id: "etch", min: 0, seed: 1, cap: 4, prism: 4 },
+  { id: "resonance", min: 12, seed: 2, cap: 6, prism: 4 },
+  { id: "critical", min: 28, seed: 3, cap: 8, prism: 3 },
+];
 
 export class InkbreakEngine {
   constructor() {
@@ -22,36 +29,45 @@ export class InkbreakEngine {
     this.lives = 3;
     this.score = 0;
     this.paddleX = FIELD_W / 2;
-    this.ball = { x: FIELD_W / 2, y: PADDLE_Y - 14, vx: 0, vy: 0 };
-    this.brickCooldown = 0;
+    this.nextBallId = 1;
+    this.balls = [this.makeBall(0)];
     this.bricks = this.createBricks();
-    this.flow = 1;
-    this.maxFlow = 1;
-    this.lastBreakAt = -Infinity;
-    this.dryHitsSinceBreak = 0;
-    this.pressure = 0;
-    this.bleedReturns = 0;
-    this.bleedFlight = false;
+    this.prismCharged = false;
+    this.prismTimer = 0;
     this.lastTickSecond = ROUND_SECONDS;
     this.events = [];
     this.metrics = {
       paddleHits: 0,
       brickHits: 0,
-      wetHits: 0,
+      cracked: 0,
       broken: 0,
       ballsLost: 0,
-      bleeds: 0,
-      bleedBreaks: 0,
+      prisms: 0,
+      maxChain: 0,
+      maxTier: "etch",
+    };
+  }
+
+  makeBall(id, overrides = {}) {
+    return {
+      id,
+      x: FIELD_W / 2,
+      y: PADDLE_Y - 14,
+      vx: 0,
+      vy: 0,
+      brickCooldown: 0,
+      paddleCooldown: 0,
+      ...overrides,
     };
   }
 
   createBricks() {
     const bricks = [];
-    const width = 38;
+    const width = 33;
     const height = 18;
-    const gapX = 4;
+    const gapX = 3;
     const gapY = 6;
-    const startX = 14;
+    const startX = 58;
     const startY = 66;
     for (let row = 0; row < 6; row += 1) {
       for (let col = 0; col < 8; col += 1) {
@@ -63,7 +79,9 @@ export class InkbreakEngine {
           y: startY + row * (height + gapY),
           width,
           height,
-          state: "dry",
+          state: "intact",
+          impactX: 0.5,
+          impactY: 0.5,
         });
       }
     }
@@ -73,8 +91,9 @@ export class InkbreakEngine {
   setPaddle(x) {
     this.paddleX = clamp(x, PADDLE_WIDTH / 2 + 4, FIELD_W - PADDLE_WIDTH / 2 - 4);
     if (this.phase === "ready" || this.phase === "serve") {
-      this.ball.x = this.paddleX;
-      this.ball.y = PADDLE_Y - 14;
+      const ball = this.balls[0];
+      ball.x = this.paddleX;
+      ball.y = PADDLE_Y - 14;
     }
   }
 
@@ -85,11 +104,12 @@ export class InkbreakEngine {
 
   launch() {
     if (this.phase !== "ready" && this.phase !== "serve") return;
+    const ball = this.balls[0];
     const direction = this.metrics.ballsLost % 2 === 0 ? 1 : -1;
-    this.ball.vx = 142 * direction;
-    this.ball.vy = -260;
+    ball.vx = 142 * direction;
+    ball.vy = -Math.sqrt(START_SPEED ** 2 - ball.vx ** 2);
     this.phase = "playing";
-    this.events.push({ type: "launch", x: this.ball.x, y: this.ball.y });
+    this.events.push({ type: "launch", x: ball.x, y: ball.y });
   }
 
   advance(delta) {
@@ -97,10 +117,7 @@ export class InkbreakEngine {
     if (this.phase === "serve") {
       this.elapsed = Math.min(ROUND_SECONDS, this.elapsed + safeDelta);
       this.emitCountdownTicks();
-      if (this.elapsed >= ROUND_SECONDS - 1e-6) {
-        this.elapsed = ROUND_SECONDS;
-        this.finish("time");
-      }
+      if (this.elapsed >= ROUND_SECONDS - 1e-6) this.finish("time");
       return;
     }
     if (this.phase !== "playing") return;
@@ -113,34 +130,35 @@ export class InkbreakEngine {
 
   step(dt) {
     this.elapsed += dt;
-    this.brickCooldown = Math.max(0, this.brickCooldown - dt);
-    if (this.elapsed - this.lastBreakAt > FLOW_WINDOW && this.flow !== 1) {
-      this.flow = 1;
-      this.events.push({ type: "flow-reset" });
+    if (this.prismTimer > 0) {
+      this.prismTimer = Math.max(0, this.prismTimer - dt);
+      if (this.prismTimer === 0 && this.balls.length > 1) {
+        this.balls = [this.balls.slice().sort((a, b) => a.id - b.id)[0]];
+        this.events.push({ type: "prism-end" });
+      }
     }
 
-    this.ball.x += this.ball.vx * dt;
-    this.ball.y += this.ball.vy * dt;
-
-    if (this.ball.x <= BALL_RADIUS && this.ball.vx < 0) {
-      this.ball.x = BALL_RADIUS;
-      this.ball.vx *= -1;
-      this.events.push({ type: "wall", x: this.ball.x, y: this.ball.y });
-    } else if (this.ball.x >= FIELD_W - BALL_RADIUS && this.ball.vx > 0) {
-      this.ball.x = FIELD_W - BALL_RADIUS;
-      this.ball.vx *= -1;
-      this.events.push({ type: "wall", x: this.ball.x, y: this.ball.y });
-    }
-    if (this.ball.y <= BALL_RADIUS && this.ball.vy < 0) {
-      this.ball.y = BALL_RADIUS;
-      this.ball.vy *= -1;
-      this.events.push({ type: "wall", x: this.ball.x, y: this.ball.y });
+    const activeBalls = [...this.balls];
+    for (const ball of activeBalls) {
+      if (!this.balls.includes(ball)) continue;
+      ball.brickCooldown = Math.max(0, ball.brickCooldown - dt);
+      ball.paddleCooldown = Math.max(0, ball.paddleCooldown - dt);
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+      this.resolveWalls(ball);
+      this.resolvePaddle(ball);
+      this.resolveBrick(ball);
     }
 
-    this.resolvePaddle();
-    this.resolveBrick();
+    const lost = this.balls.filter((ball) => ball.y > FIELD_H + BALL_RADIUS);
+    if (lost.length) {
+      for (const ball of lost) {
+        this.events.push({ type: "ball-out", id: ball.id, x: ball.x, y: FIELD_H - 3 });
+      }
+      this.balls = this.balls.filter((ball) => ball.y <= FIELD_H + BALL_RADIUS);
+      if (this.balls.length === 0) this.loseLife();
+    }
 
-    if (this.ball.y > FIELD_H + BALL_RADIUS) this.loseBall();
     if (this.bricks.every((brick) => brick.state === "broken")) this.finish("won");
     if (this.elapsed >= ROUND_SECONDS - 1e-6 && this.phase === "playing") {
       this.elapsed = ROUND_SECONDS;
@@ -149,183 +167,230 @@ export class InkbreakEngine {
     this.emitCountdownTicks();
   }
 
-  resolvePaddle() {
-    if (this.ball.vy <= 0) return;
+  resolveWalls(ball) {
+    if (ball.x <= BALL_RADIUS && ball.vx < 0) {
+      ball.x = BALL_RADIUS;
+      ball.vx *= -1;
+      this.events.push({ type: "wall", x: ball.x, y: ball.y });
+    } else if (ball.x >= FIELD_W - BALL_RADIUS && ball.vx > 0) {
+      ball.x = FIELD_W - BALL_RADIUS;
+      ball.vx *= -1;
+      this.events.push({ type: "wall", x: ball.x, y: ball.y });
+    }
+    if (ball.y <= BALL_RADIUS && ball.vy < 0) {
+      ball.y = BALL_RADIUS;
+      ball.vy *= -1;
+      this.events.push({ type: "wall", x: ball.x, y: ball.y });
+    }
+  }
+
+  resolvePaddle(ball) {
+    if (ball.vy <= 0 || ball.paddleCooldown > 0) return;
     const left = this.paddleX - PADDLE_WIDTH / 2;
     const right = this.paddleX + PADDLE_WIDTH / 2;
     if (
-      this.ball.x + BALL_RADIUS < left
-      || this.ball.x - BALL_RADIUS > right
-      || this.ball.y + BALL_RADIUS < PADDLE_Y - 6
-      || this.ball.y - BALL_RADIUS > PADDLE_Y + 6
+      ball.x + BALL_RADIUS < left
+      || ball.x - BALL_RADIUS > right
+      || ball.y + BALL_RADIUS < PADDLE_Y - 6
+      || ball.y - BALL_RADIUS > PADDLE_Y + 6
     ) return;
 
-    this.ball.y = PADDLE_Y - 6 - BALL_RADIUS;
-    const offset = clamp((this.ball.x - this.paddleX) / (PADDLE_WIDTH / 2), -1, 1);
-    const speed = Math.min(410, Math.hypot(this.ball.vx, this.ball.vy) * 1.025);
+    ball.y = PADDLE_Y - 6 - BALL_RADIUS;
+    const offset = clamp((ball.x - this.paddleX) / (PADDLE_WIDTH / 2), -1, 1);
+    const speed = Math.min(MAX_SPEED, Math.hypot(ball.vx, ball.vy) * 1.022);
     const angle = offset * (68 * Math.PI / 180);
-    this.ball.vx = Math.sin(angle) * speed;
-    this.ball.vy = -Math.cos(angle) * speed;
+    ball.vx = Math.sin(angle) * speed;
+    ball.vy = -Math.cos(angle) * speed;
+    ball.paddleCooldown = 0.05;
     this.metrics.paddleHits += 1;
+    this.events.push({ type: "paddle", x: ball.x, y: PADDLE_Y, offset });
 
-    if (this.bleedReturns > 0) {
-      this.bleedReturns -= 1;
-      this.bleedFlight = true;
-    } else if (this.bleedFlight) {
-      this.bleedFlight = false;
-      this.events.push({ type: "bleed-end" });
+    if (this.prismCharged && this.balls.length === 1) {
+      this.releasePrism(ball, speed, angle);
     }
-    this.events.push({
-      type: "paddle",
-      x: this.ball.x,
-      y: PADDLE_Y,
-      offset,
-      bleed: this.isBleedActive,
-    });
   }
 
-  resolveBrick() {
-    if (this.brickCooldown > 0) return;
+  releasePrism(ball, speed, angle) {
+    const spread = 18 * Math.PI / 180;
+    const firstAngle = clamp(angle - spread, -1.25, 1.25);
+    const secondAngle = clamp(angle + spread, -1.25, 1.25);
+    ball.vx = Math.sin(firstAngle) * speed;
+    ball.vy = -Math.cos(firstAngle) * speed;
+    const extra = this.makeBall(this.nextBallId++, {
+      x: ball.x,
+      y: ball.y,
+      vx: Math.sin(secondAngle) * speed,
+      vy: -Math.cos(secondAngle) * speed,
+      paddleCooldown: 0.05,
+    });
+    this.balls.push(extra);
+    this.prismCharged = false;
+    this.prismTimer = 8;
+    this.metrics.prisms += 1;
+    this.events.push({ type: "prism", x: ball.x, y: ball.y, seconds: 8 });
+  }
+
+  resolveBrick(ball) {
+    if (ball.brickCooldown > 0) return;
     for (const brick of this.bricks) {
       if (brick.state === "broken") continue;
-      const nearestX = clamp(this.ball.x, brick.x, brick.x + brick.width);
-      const nearestY = clamp(this.ball.y, brick.y, brick.y + brick.height);
-      const dx = this.ball.x - nearestX;
-      const dy = this.ball.y - nearestY;
+      const nearestX = clamp(ball.x, brick.x, brick.x + brick.width);
+      const nearestY = clamp(ball.y, brick.y, brick.y + brick.height);
+      const dx = ball.x - nearestX;
+      const dy = ball.y - nearestY;
       if (dx * dx + dy * dy > BALL_RADIUS * BALL_RADIUS) continue;
 
-      const speedBefore = Math.hypot(this.ball.vx, this.ball.vy);
       const previousState = brick.state;
-      const incoming = { x: this.ball.vx, y: this.ball.vy };
+      const incoming = { x: ball.vx, y: ball.vy };
+      const incomingLength = Math.max(1, Math.hypot(incoming.x, incoming.y));
+      const tierBefore = this.tier.id;
       this.metrics.brickHits += 1;
-      let pierced = false;
 
-      if (previousState === "dry" && this.isBleedActive) {
-        pierced = true;
-        this.breakBrick(brick, true);
-      } else if (previousState === "dry") {
-        this.wetCluster(brick.row, brick.col);
-        this.score += 30;
-        this.dryHitsSinceBreak += 1;
-        if (this.dryHitsSinceBreak >= 3 && this.flow !== 1) {
-          this.flow = 1;
-          this.events.push({ type: "flow-reset" });
-        }
+      if (previousState === "intact") {
+        const cracked = this.seedCracks(brick, nearestX, nearestY, incoming);
+        this.score += 25;
+        this.events.push({
+          type: "crack",
+          x: nearestX,
+          y: nearestY,
+          nx: incoming.x / incomingLength,
+          ny: incoming.y / incomingLength,
+          bricks: cracked.map((item) => item.id),
+        });
       } else {
-        this.breakBrick(brick, false);
-        const slowed = Math.max(255, speedBefore * 0.94);
-        const scale = slowed / Math.max(1, speedBefore);
-        this.ball.vx *= scale;
-        this.ball.vy *= scale;
+        const chain = this.breakNetwork(brick);
+        this.events.push({
+          type: "chain",
+          x: nearestX,
+          y: nearestY,
+          nx: incoming.x / incomingLength,
+          ny: incoming.y / incomingLength,
+          count: chain.length,
+          nodes: chain.map((item, index) => ({
+            id: item.id,
+            x: item.x + item.width / 2,
+            y: item.y + item.height / 2,
+            delay: index * 0.028,
+          })),
+        });
       }
 
-      if (!pierced) this.reflectFromBrick(brick);
-      else {
-        const length = Math.max(1, Math.hypot(incoming.x, incoming.y));
-        this.ball.x += incoming.x / length * 3;
-        this.ball.y += incoming.y / length * 3;
-      }
+      this.reflectFromBrick(ball, brick);
+      ball.brickCooldown = 0.035;
 
-      this.events.push({
-        type: pierced ? "bleed-break" : previousState === "dry" ? "wet" : "break",
-        x: nearestX,
-        y: nearestY,
-        nx: incoming.x / Math.max(1, Math.hypot(incoming.x, incoming.y)),
-        ny: incoming.y / Math.max(1, Math.hypot(incoming.x, incoming.y)),
-        row: brick.row,
-        col: brick.col,
-        flow: this.flow,
-      });
-      this.brickCooldown = 0.035;
+      if (this.tier.id !== tierBefore) {
+        this.metrics.maxTier = this.tier.id;
+        this.events.push({ type: "tier", tier: this.tier.id });
+      }
       return;
     }
   }
 
-  reflectFromBrick(brick) {
+  seedCracks(origin, impactX, impactY, incoming) {
+    const changed = [];
+    this.crack(origin, impactX, impactY, changed);
+    const candidates = this.neighbors(origin)
+      .filter((brick) => brick.state === "intact")
+      .sort((a, b) => {
+        const perpendicular = Math.abs(incoming.x) > Math.abs(incoming.y)
+          ? Math.abs(a.row - origin.row) - Math.abs(b.row - origin.row)
+          : Math.abs(a.col - origin.col) - Math.abs(b.col - origin.col);
+        return perpendicular || ((a.id + origin.id) % 7) - ((b.id + origin.id) % 7);
+      });
+    for (const neighbor of candidates.slice(0, this.tier.seed)) {
+      this.crack(
+        neighbor,
+        neighbor.x + neighbor.width / 2,
+        neighbor.y + neighbor.height / 2,
+        changed,
+      );
+    }
+    return changed;
+  }
+
+  crack(brick, impactX, impactY, changed) {
+    if (!brick || brick.state !== "intact") return;
+    brick.state = "cracked";
+    brick.impactX = clamp((impactX - brick.x) / brick.width, 0.12, 0.88);
+    brick.impactY = clamp((impactY - brick.y) / brick.height, 0.16, 0.84);
+    this.metrics.cracked += 1;
+    changed.push(brick);
+  }
+
+  breakNetwork(origin) {
+    const queue = [origin];
+    const visited = new Set();
+    const connected = [];
+    while (queue.length && connected.length < this.tier.cap) {
+      const brick = queue.shift();
+      if (!brick || visited.has(brick.id) || brick.state !== "cracked") continue;
+      visited.add(brick.id);
+      connected.push(brick);
+      for (const neighbor of this.neighbors(brick)) queue.push(neighbor);
+    }
+
+    for (const brick of connected) brick.state = "broken";
+    const count = connected.length;
+    const multiplier = Math.min(4, 1 + Math.floor((count - 1) / 2));
+    this.metrics.broken += count;
+    this.metrics.maxChain = Math.max(this.metrics.maxChain, count);
+    this.score += 120 * count * multiplier;
+
+    if (count >= this.tier.prism && !this.prismCharged && this.prismTimer <= 0) {
+      this.prismCharged = true;
+      this.events.push({ type: "prism-charge", count });
+    }
+    return connected;
+  }
+
+  neighbors(brick) {
+    return [
+      this.at(brick.row - 1, brick.col),
+      this.at(brick.row + 1, brick.col),
+      this.at(brick.row, brick.col - 1),
+      this.at(brick.row, brick.col + 1),
+    ].filter(Boolean);
+  }
+
+  at(row, col) {
+    if (row < 0 || row >= 6 || col < 0 || col >= 8) return null;
+    return this.bricks[row * 8 + col];
+  }
+
+  reflectFromBrick(ball, brick) {
     const overlapX = Math.min(
-      Math.abs(this.ball.x + BALL_RADIUS - brick.x),
-      Math.abs(brick.x + brick.width - (this.ball.x - BALL_RADIUS)),
+      Math.abs(ball.x + BALL_RADIUS - brick.x),
+      Math.abs(brick.x + brick.width - (ball.x - BALL_RADIUS)),
     );
     const overlapY = Math.min(
-      Math.abs(this.ball.y + BALL_RADIUS - brick.y),
-      Math.abs(brick.y + brick.height - (this.ball.y - BALL_RADIUS)),
+      Math.abs(ball.y + BALL_RADIUS - brick.y),
+      Math.abs(brick.y + brick.height - (ball.y - BALL_RADIUS)),
     );
     if (overlapX < overlapY) {
-      this.ball.x = this.ball.x < brick.x + brick.width / 2
+      ball.x = ball.x < brick.x + brick.width / 2
         ? brick.x - BALL_RADIUS
         : brick.x + brick.width + BALL_RADIUS;
-      this.ball.vx *= -1;
+      ball.vx *= -1;
     } else {
-      this.ball.y = this.ball.y < brick.y + brick.height / 2
+      ball.y = ball.y < brick.y + brick.height / 2
         ? brick.y - BALL_RADIUS
         : brick.y + brick.height + BALL_RADIUS;
-      this.ball.vy *= -1;
+      ball.vy *= -1;
     }
   }
 
-  breakBrick(brick, bleedBreak) {
-    brick.state = "broken";
-    this.metrics.broken += 1;
-    this.metrics.wetHits += bleedBreak ? 0 : 1;
-    if (bleedBreak) this.metrics.bleedBreaks += 1;
-
-    const previousFlow = this.flow;
-    this.flow = this.elapsed - this.lastBreakAt <= FLOW_WINDOW
-      ? Math.min(4, this.flow + 1)
-      : 1;
-    this.maxFlow = Math.max(this.maxFlow, this.flow);
-    this.lastBreakAt = this.elapsed;
-    this.dryHitsSinceBreak = 0;
-    this.score += (bleedBreak ? 110 : 140) * this.flow;
-    this.wetNeighbors(brick.row, brick.col);
-    this.pressure = Math.min(100, this.pressure + 34);
-
-    if (this.flow > previousFlow) {
-      this.events.push({ type: "flow", level: this.flow });
-    }
-    if (this.pressure >= 100) {
-      this.pressure = 0;
-      this.bleedReturns = 3;
-      this.bleedFlight = true;
-      this.metrics.bleeds += 1;
-      this.events.push({ type: "bleed", returns: 3 });
-    }
-  }
-
-  wetCluster(row, col) {
-    this.setWet(row, col);
-    this.wetNeighbors(row, col);
-  }
-
-  wetNeighbors(row, col) {
-    this.setWet(row - 1, col);
-    this.setWet(row + 1, col);
-    this.setWet(row, col - 1);
-    this.setWet(row, col + 1);
-  }
-
-  setWet(row, col) {
-    const brick = this.bricks.find((candidate) => candidate.row === row && candidate.col === col);
-    if (brick && brick.state === "dry") brick.state = "wet";
-  }
-
-  loseBall() {
+  loseLife() {
     this.metrics.ballsLost += 1;
     this.lives -= 1;
-    this.pressure = Math.max(0, this.pressure - 35);
-    this.flow = 1;
-    this.bleedReturns = 0;
-    this.bleedFlight = false;
+    this.prismCharged = false;
+    this.prismTimer = 0;
     this.events.push({ type: "lost", lives: this.lives });
     if (this.lives <= 0) {
       this.finish("failed");
       return;
     }
     this.phase = "serve";
-    this.ball.vx = 0;
-    this.ball.vy = 0;
-    this.ball.x = this.paddleX;
-    this.ball.y = PADDLE_Y - 14;
+    this.balls = [this.makeBall(this.nextBallId++, { x: this.paddleX })];
   }
 
   emitCountdownTicks() {
@@ -337,7 +402,7 @@ export class InkbreakEngine {
   }
 
   finish(reason) {
-    if (this.phase === "won" || this.phase === "failed" || this.phase === "time") return;
+    if (["won", "failed", "time"].includes(this.phase)) return;
     this.phase = reason;
     this.events.push({ type: "finish", reason });
   }
@@ -348,19 +413,24 @@ export class InkbreakEngine {
     return events;
   }
 
+  get ball() {
+    return this.balls[0];
+  }
+
   get timeLeft() {
     return Math.max(0, ROUND_SECONDS - this.elapsed);
   }
 
-  get wetCount() {
-    return this.bricks.filter((brick) => brick.state === "wet").length;
+  get tier() {
+    const broken = this.metrics.broken;
+    return [...TIER_CONFIG].reverse().find((tier) => broken >= tier.min) || TIER_CONFIG[0];
   }
 
-  get isBleedActive() {
-    return this.bleedFlight || this.bleedReturns > 0;
+  get crackedCount() {
+    return this.bricks.filter((brick) => brick.state === "cracked").length;
   }
 
-  get bleedDisplay() {
-    return this.isBleedActive ? Math.max(1, this.bleedReturns) : 0;
+  get isPrismActive() {
+    return this.prismTimer > 0 && this.balls.length > 1;
   }
 }
