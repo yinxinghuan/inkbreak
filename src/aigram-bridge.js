@@ -15,7 +15,7 @@
     || null;
   const isGuestShellVisitor = telegramId === "__alteru_guest__";
   const isInAigram = Boolean(apiOrigin && telegramId && !isGuestShellVisitor);
-  const canRank = isInAigram && Boolean(gameUuid);
+  const canRank = Boolean(gameUuid);
 
   function toB64(value) {
     return btoa(unescape(encodeURIComponent(value)));
