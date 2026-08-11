@@ -214,9 +214,9 @@ function showResult(reason) {
   if (resultShown) return;
   resultShown = true;
   const bestKey = "fracture_field_best";
-  const oldBest = Number.parseInt(localStorage.getItem(bestKey) || "0", 10);
+  const oldBest = Number.parseInt(alteruLocalStorage.getItem(bestKey) || "0", 10);
   const best = Math.max(oldBest, engine.score);
-  localStorage.setItem(bestKey, String(best));
+  alteruLocalStorage.setItem(bestKey, String(best));
   const labels = { won: t("won"), failed: t("failed"), time: t("timeOver") };
   app.querySelector("[data-result-label]").textContent = labels[reason] || labels.time;
   app.querySelector("[data-result-score]").textContent = String(engine.score);

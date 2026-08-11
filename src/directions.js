@@ -390,7 +390,7 @@ document.querySelectorAll("[data-select]").forEach((button) => {
     });
     const direction = directions.find((candidate) => candidate.id === selected);
     document.querySelector("[data-choice]").textContent = `当前选择：${direction.index} · ${direction.name}`;
-    localStorage.setItem("fracture_direction_choice", selected);
+    alteruLocalStorage.setItem("fracture_direction_choice", selected);
   });
 });
 

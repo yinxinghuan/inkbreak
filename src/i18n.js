@@ -1,5 +1,5 @@
 function detectLocale() {
-  const override = localStorage.getItem("game_locale");
+  const override = alteruLocalStorage.getItem("game_locale");
   if (override === "zh" || override === "en") return override;
   return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
